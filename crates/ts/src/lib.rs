@@ -15,11 +15,14 @@
 use std::path::Path;
 
 use fg_extension::{
-    BuildToolContribution, CommandSpec, ProjectTask, RunSpec, RunTarget, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
+    BuildToolContribution, CommandSpec, ProjectTask, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
     InjectionContribution, LanguageContribution, LanguageId, NodeKinds, ResolvedServerStart, ServerStartContext,
 };
 
+mod jest_report;
+mod junit;
 mod main_guard;
+mod report;
 mod run;
 mod scripts;
 mod test_entry;
@@ -70,6 +73,14 @@ impl Extension for TsExtension {
 
     fn test_command(&self, tool_id: &str, project_root: &Path, filter: &str) -> Option<CommandSpec> {
         (tool_id == NODE_TOOL).then(|| run::test_command(project_root, filter))
+    }
+
+    fn test_results(&self, tool_id: &str, project_root: &Path) -> Vec<TestCase> {
+        if tool_id == NODE_TOOL { report::results(project_root) } else { Vec::new() }
+    }
+
+    fn test_failure_location(&self, tool_id: &str, project_root: &Path, case: &TestCase) -> Option<TestFailureLocation> {
+        (tool_id == NODE_TOOL).then(|| report::failure_location(project_root, case)).flatten()
     }
 
     fn project_tasks(&self, project_root: &Path) -> Vec<ProjectTask> {

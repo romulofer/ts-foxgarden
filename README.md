@@ -73,12 +73,16 @@ literal name (`.only` too; `.skip` and `.each` get none). A click runs just that
 group or test with the runner the project declares: Vitest (`vitest run`), Jest,
 Bun's own in a Bun project, else `node --test`. A project's
 `node_modules/.bin` binary is used when present, else `npx --no-install`. The
-output goes to the build panel; there is no pass/fail summary yet.
+output goes to the build panel, and the run ends with a pass/fail summary of the
+report the runner is asked to write beside its console output (JUnit XML from
+Vitest, Node and Bun; Jest's `--json`), in the system's temporary directory. A
+failed test's row jumps to the first frame of its stack inside the project, not
+in `node_modules`.
 
 ## Not here yet
 
 An installer for the servers, ESLint and Prettier, the JSON and Markdown servers
-from `vscode-langservers-extracted`, a pass/fail summary for tests (JUnit reports from the runners), and CSS and JavaScript embedded in JSX or template
+from `vscode-langservers-extracted`, and CSS and JavaScript embedded in JSX or template
 strings.
 
 ## Development

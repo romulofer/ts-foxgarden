@@ -61,28 +61,33 @@ fn line(spec: &CommandSpec) -> Vec<String> {
 fn a_project_with_no_runner_uses_nodes_and_matches_the_tests_own_name() {
     let dir = project_with("{}", &[]);
     let spec = test_command(dir.path(), "/p/calc.test.js::Calc::adds");
-    assert_eq!(line(&spec)[1..], ["--test", "--test-name-pattern=adds", "/p/calc.test.js"]);
+    let line = line(&spec);
+    assert_eq!(line[1..4], ["--test", "--test-name-pattern=adds", "--test-reporter=spec"]);
+    assert_eq!(line.last().unwrap(), "/p/calc.test.js");
     assert_eq!(spec.cwd, dir.path());
 }
 
 #[test]
 fn a_file_alone_runs_all_of_its_tests() {
     let dir = project_with("{}", &[]);
-    assert_eq!(line(&test_command(dir.path(), "/p/calc.test.js"))[1..], ["--test", "/p/calc.test.js"]);
+    let line = line(&test_command(dir.path(), "/p/calc.test.js"));
+    assert_eq!(line[1], "--test");
+    assert_eq!(line.last().unwrap(), "/p/calc.test.js");
+    assert!(!line.iter().any(|a| a.starts_with("--test-name-pattern")));
 }
 
 #[test]
 fn vitest_runs_once_and_matches_the_groups_and_the_test_by_name() {
     let dir = project_with(r#"{"devDependencies":{"vitest":"^2"}}"#, &[]);
     let line = line(&test_command(dir.path(), "/p/calc.test.ts::Calc::adds (int)"));
-    assert_eq!(line[1..], ["--no-install", "vitest", "run", "/p/calc.test.ts", "-t", "Calc adds \\(int\\)"]);
+    assert_eq!(line[1..7], ["--no-install", "vitest", "run", "/p/calc.test.ts", "-t", "Calc adds \\(int\\)"]);
 }
 
 #[test]
 fn jest_takes_the_file_then_the_name_pattern() {
     let dir = project_with(r#"{"dependencies":{"jest":"^29"}}"#, &[]);
     let line = line(&test_command(dir.path(), "/p/calc.test.js::Calc::adds"));
-    assert_eq!(line[1..], ["--no-install", "jest", "/p/calc.test.js", "-t", "Calc adds"]);
+    assert_eq!(line[1..6], ["--no-install", "jest", "/p/calc.test.js", "-t", "Calc adds"]);
 }
 
 #[test]
@@ -91,14 +96,14 @@ fn a_projects_own_binary_is_used_when_it_is_installed() {
     let dir = project_with(r#"{"devDependencies":{"vitest":"^2"}}"#, &[&format!("node_modules/.bin/{bin}")]);
     let line = line(&test_command(dir.path(), "/p/calc.test.ts::adds"));
     assert_eq!(PathBuf::from(&line[0]), dir.path().join("node_modules/.bin").join(bin));
-    assert_eq!(line[1..], ["run", "/p/calc.test.ts", "-t", "adds"]);
+    assert_eq!(line[1..5], ["run", "/p/calc.test.ts", "-t", "adds"]);
 }
 
 #[test]
 fn a_bun_project_without_another_runner_tests_with_bun() {
     let dir = project_with("{}", &["bun.lock"]);
     let line = line(&test_command(dir.path(), "/p/calc.test.ts::Calc::adds"));
-    assert_eq!(line[1..], ["test", "/p/calc.test.ts", "-t", "Calc adds"]);
+    assert_eq!(line[1..5], ["test", "/p/calc.test.ts", "-t", "Calc adds"]);
 }
 
 #[test]
@@ -110,4 +115,43 @@ fn vitest_wins_over_a_bun_lockfile() {
 #[test]
 fn a_name_is_matched_literally() {
     assert_eq!(escape_regex("a.b (c) [d] $e ^f* g+ h? |i| {j} \\k /l"), "a\\.b \\(c\\) \\[d\\] \\$e \\^f\\* g\\+ h\\? \\|i\\| \\{j\\} \\\\k \\/l");
+}
+
+/// The path a run is asked to write its report to, from its own arguments.
+fn report_of(line: &[String], flag: &str) -> PathBuf {
+    PathBuf::from(line.iter().find_map(|a| a.strip_prefix(flag)).expect("the run names a report"))
+}
+
+#[test]
+fn each_runner_is_asked_for_a_report_at_the_projects_path_beside_its_console_output() {
+    let node = project_with("{}", &[]);
+    let line_node = line(&test_command(node.path(), "/p/a.test.js"));
+    assert_eq!(line_node[2..5], ["--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=junit"]);
+    let destination = report_of(&line_node[5..], "--test-reporter-destination=");
+    assert_eq!(destination, crate::report::report_path(node.path(), Runner::Node));
+    assert_eq!(destination.extension().unwrap(), "xml");
+
+    let vitest = project_with(r#"{"devDependencies":{"vitest":"^2"}}"#, &[]);
+    let line_vitest = line(&test_command(vitest.path(), "/p/a.test.ts"));
+    assert!(line_vitest.iter().any(|a| a == "--reporter=default") && line_vitest.iter().any(|a| a == "--reporter=junit"));
+    assert_eq!(report_of(&line_vitest, "--outputFile.junit="), crate::report::report_path(vitest.path(), Runner::Vitest));
+
+    let bun = project_with("{}", &["bun.lock"]);
+    let line_bun = line(&test_command(bun.path(), "/p/a.test.ts"));
+    assert!(line_bun.iter().any(|a| a == "--reporter=junit"));
+    assert_eq!(report_of(&line_bun, "--reporter-outfile="), crate::report::report_path(bun.path(), Runner::Bun));
+
+    let jest = project_with(r#"{"devDependencies":{"jest":"^29"}}"#, &[]);
+    let line_jest = line(&test_command(jest.path(), "/p/a.test.js"));
+    assert!(line_jest.iter().any(|a| a == "--json"));
+    assert_eq!(report_of(&line_jest, "--outputFile="), crate::report::report_path(jest.path(), Runner::Jest));
+}
+
+#[test]
+fn a_report_an_earlier_run_left_is_removed_before_the_next() {
+    let dir = project_with("{}", &[]);
+    let report = crate::report::report_path(dir.path(), Runner::Node);
+    std::fs::write(&report, "stale").unwrap();
+    test_command(dir.path(), "/p/a.test.js");
+    assert!(!report.exists());
 }

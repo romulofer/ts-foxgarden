@@ -9,6 +9,7 @@ use std::path::Path;
 
 use fg_extension::{CommandSpec, RunSpec};
 
+use crate::report::report_path;
 use crate::scripts;
 use crate::test_entry::SEPARATOR;
 
@@ -29,7 +30,7 @@ pub(crate) fn command(project_root: &Path, run: &RunSpec) -> CommandSpec {
 
 /// What runs a project's tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Runner {
+pub(crate) enum Runner {
     Vitest,
     Jest,
     Bun,
@@ -39,7 +40,7 @@ enum Runner {
 
 /// The test runner the project at `project_root` declares in its dependencies,
 /// else Bun's when it is a Bun project, else Node's own.
-fn runner(project_root: &Path) -> Runner {
+pub(crate) fn runner(project_root: &Path) -> Runner {
     let declared = |name: &str| {
         let text = std::fs::read_to_string(project_root.join("package.json")).ok()?;
         let package: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -58,8 +59,16 @@ fn runner(project_root: &Path) -> Runner {
 
 /// The process that runs the tests `filter` names: `<file>` alone for the
 /// whole file, or `<file>::<group>::<test>` for a group or one test, the entry
-/// point of a test marker.
+/// point of a test marker. It also writes the run's report (see `report`),
+/// which a report left by an earlier run does not outlive.
 pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
+    let report = report_path(project_root, runner(project_root));
+    let _ = std::fs::remove_file(&report);
+    with_report(project_root, filter, &report)
+}
+
+fn with_report(project_root: &Path, filter: &str, report: &Path) -> CommandSpec {
+    let report = report.display().to_string();
     let mut parts = filter.split(SEPARATOR);
     let file = parts.next().unwrap_or_default().to_string();
     let names: Vec<&str> = parts.collect();
@@ -77,14 +86,19 @@ pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
                 // Both match the pattern against the names of the groups and the test, joined by spaces.
                 spec = spec.args(["-t".to_string(), escape_regex(&names.join(" "))]);
             }
-            spec
+            // The console keeps its own reporter; the report is written beside it.
+            if runner == Runner::Vitest {
+                spec.args(["--reporter=default".to_string(), "--reporter=junit".to_string(), format!("--outputFile.junit={report}")])
+            } else {
+                spec.args(["--json".to_string(), format!("--outputFile={report}")])
+            }
         }
         Runner::Bun => {
             let mut spec = CommandSpec::new(scripts::program("bun"), cwd).args(["test"]).arg(file);
             if !names.is_empty() {
                 spec = spec.args(["-t".to_string(), escape_regex(&names.join(" "))]);
             }
-            spec
+            spec.args(["--reporter=junit".to_string(), format!("--reporter-outfile={report}")])
         }
         Runner::Node => {
             let mut spec = CommandSpec::new(if cfg!(windows) { "node.exe" } else { "node" }, cwd).arg("--test");
@@ -92,7 +106,13 @@ pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
             if let Some(name) = names.last() {
                 spec = spec.arg(format!("--test-name-pattern={}", escape_regex(name)));
             }
-            spec.arg(file)
+            spec.args([
+                "--test-reporter=spec".to_string(),
+                "--test-reporter-destination=stdout".to_string(),
+                "--test-reporter=junit".to_string(),
+                format!("--test-reporter-destination={report}"),
+            ])
+            .arg(file)
         }
     }
 }
