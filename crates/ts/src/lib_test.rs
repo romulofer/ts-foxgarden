@@ -126,3 +126,34 @@ fn the_extension_declares_that_it_starts_the_language_servers() {
 fn tsx_is_named_the_way_the_protocol_names_it() {
     assert_eq!(TSX, "typescriptreact");
 }
+
+fn parse(language_id: &str, source: &str) -> tree_sitter::Tree {
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&language_of(&grammar(language_id))).unwrap();
+    parser.parse(source, None).unwrap()
+}
+
+#[test]
+fn a_script_in_any_of_the_script_languages_gets_a_run_marker() {
+    let source = "if (import.meta.main) {\n  run();\n}\n";
+    for id in [JAVASCRIPT, TYPESCRIPT, TSX] {
+        let found = TsExtension.run_targets(id, &parse(id, source), source, Path::new("/p/app.ts"));
+        assert_eq!(found.len(), 1, "{id}");
+    }
+}
+
+#[test]
+fn a_page_or_stylesheet_has_no_run_marker() {
+    let source = "if (import.meta.main) {}\n";
+    let tree = parse(JAVASCRIPT, source);
+    assert!(TsExtension.run_targets(HTML, &tree, source, Path::new("/p/index.html")).is_empty());
+}
+
+#[test]
+fn package_json_marks_a_node_project_and_only_its_tool_runs_a_file() {
+    let tool = &TsExtension.contributions().build_tools[0];
+    assert_eq!((tool.id.as_str(), tool.marker_files.as_slice()), (NODE_TOOL, ["package.json".to_string()].as_slice()));
+    let run = RunSpec { entry_point: "/p/app.js".to_string(), ..RunSpec::default() };
+    assert!(TsExtension.run_command(NODE_TOOL, Path::new("/p"), &run).is_some_and(|spec| spec.is_ok()));
+    assert!(TsExtension.run_command("maven", Path::new("/p"), &run).is_none());
+}

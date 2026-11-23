@@ -4,16 +4,25 @@
 //! JSX), TypeScript, TSX, HTML and CSS — each with its tree-sitter grammar,
 //! highlight query, node kinds for sticky scroll and folding, and file icon.
 //! Language servers for them (found in the project's `node_modules` or on `PATH`).
-//! No build tool or run markers yet.
+//! A `node` build tool with no compile step runs a script, with a run marker on its
+//! `require.main === module` (or `import.meta.main`) guard, a ▶ on each Jest, Vitest, Bun
+//! or `node:test` test and group, and each script of a
+//! `package.json` is a task in the command palette.
 //!
 //! HTML and CSS belong here rather than in a framework extension: a Svelte
 //! component, a Vue file and a plain page all embed them.
 
+use std::path::Path;
+
 use fg_extension::{
-    CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
+    BuildToolContribution, CommandSpec, ProjectTask, RunSpec, RunTarget, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
     InjectionContribution, LanguageContribution, LanguageId, NodeKinds, ResolvedServerStart, ServerStartContext,
 };
 
+mod main_guard;
+mod run;
+mod scripts;
+mod test_entry;
 mod server;
 
 pub const JAVASCRIPT: &str = "javascript";
@@ -23,6 +32,9 @@ pub const TYPESCRIPT: &str = "typescript";
 pub const TSX: &str = "typescriptreact";
 pub const HTML: &str = "html";
 pub const CSS: &str = "css";
+/// The build tool that runs a Node project: there is nothing to build, so it only
+/// launches scripts.
+pub const NODE_TOOL: &str = "node";
 
 pub struct TsExtension;
 
@@ -45,8 +57,36 @@ impl Extension for TsExtension {
         server::resolve(server_id, context).map(Ok)
     }
 
+    fn run_targets(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, file: &Path) -> Vec<RunTarget> {
+        if [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id) {
+            let mut targets = main_guard::main_guard(tree, source, file);
+            targets.extend(test_entry::test_targets(tree, source, file));
+            targets.sort_by_key(|target| target.line);
+            targets
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn test_command(&self, tool_id: &str, project_root: &Path, filter: &str) -> Option<CommandSpec> {
+        (tool_id == NODE_TOOL).then(|| run::test_command(project_root, filter))
+    }
+
+    fn project_tasks(&self, project_root: &Path) -> Vec<ProjectTask> {
+        scripts::tasks(project_root)
+    }
+
+    fn run_command(&self, tool_id: &str, project_root: &Path, run: &RunSpec) -> Option<Result<CommandSpec, String>> {
+        (tool_id == NODE_TOOL).then(|| Ok(run::command(project_root, run)))
+    }
+
     fn contributions(&self) -> Contributions {
         Contributions {
+            build_tools: vec![BuildToolContribution {
+                id: NODE_TOOL.to_string(),
+                display_name: "Node.js".to_string(),
+                marker_files: vec!["package.json".to_string()],
+            }],
             language_servers: server::contributions(),
             injections: vec![
                 InjectionContribution { language_id: LanguageId::from(HTML), query: HTML_INJECTIONS.to_string() },

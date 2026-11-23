@@ -50,11 +50,36 @@ with (`node_modules/typescript/package.json`):
 - With no TypeScript in the project, `typescript-language-server` from `PATH`.
 - A configured path to `tsc` or `tsgo` is started as the native server.
 
+## Running a script
+
+A project with a `package.json` gets a `node` build tool with no compile step. A
+▶ beside a top-level `if (require.main === module)` (CommonJS) or
+`if (import.meta.main)` (ES modules, Node 24.2+) runs the file with `node` from
+`PATH`. TypeScript files run too, on Node's own type stripping (on by default
+from 22.18). A project that also has a `pom.xml` or a Gradle build keeps that
+build tool; the first one registered wins.
+
+Each script of the `package.json` is a task in the command palette (`npm: build`,
+`yarn: dev`, `bun: test`), run in the project root with the package manager the
+lockfile names (`pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`), else the
+one the `packageManager` field pins, else npm. A project whose package manager is
+Bun runs its files with `bun`, which runs TypeScript on its own.
+
+## Running tests
+
+In a test file (`*.test.*`, `*.spec.*`, `*_test.*`, or under `test`, `tests` or
+`__tests__`) a ▶ sits beside each `describe`/`suite` and each `test`/`it` with a
+literal name (`.only` too; `.skip` and `.each` get none). A click runs just that
+group or test with the runner the project declares: Vitest (`vitest run`), Jest,
+Bun's own in a Bun project, else `node --test`. A project's
+`node_modules/.bin` binary is used when present, else `npx --no-install`. The
+output goes to the build panel; there is no pass/fail summary yet.
+
 ## Not here yet
 
 An installer for the servers, ESLint and Prettier, the JSON and Markdown servers
-from `vscode-langservers-extracted`, a build tool and run markers (`npm` scripts,
-`node`), and CSS and JavaScript embedded in JSX or template strings.
+from `vscode-langservers-extracted`, a pass/fail summary for tests (JUnit reports from the runners), and CSS and JavaScript embedded in JSX or template
+strings.
 
 ## Development
 
