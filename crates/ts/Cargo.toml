@@ -17,6 +17,10 @@ tree-sitter-javascript = "0.25.0"
 tree-sitter-typescript = "0.23.2"
 tree-sitter-html = "0.23.2"
 tree-sitter-css = "0.25.0"
+# Sass's SCSS syntax, in `.scss` files and in a Svelte `<style lang="scss">`.
+tree-sitter-scss = "1.0.0"
+# The type a bundled grammar is handed over as; already in the tree through `fg-extension`.
+tree-sitter-language = "0.1"
 serde_json = "1.0.151"
 quick-xml = "0.39.4"
 

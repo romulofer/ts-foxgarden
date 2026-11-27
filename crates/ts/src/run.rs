@@ -15,9 +15,11 @@ use crate::test_entry::SEPARATOR;
 
 /// The process that runs `run.entry_point`, a path to the file, with `node`
 /// from the path (`bun` for a project whose package manager is Bun). Output is not buffered by Node when it is a pipe, so the
-/// run panel sees it as it happens.
+/// run panel sees it as it happens. Unless the run names a working directory,
+/// it runs in the file's package ([`package_dir`]), so a workspace member's
+/// script finds its own `.env`, config and relative paths.
 pub(crate) fn command(project_root: &Path, run: &RunSpec) -> CommandSpec {
-    let cwd = run.working_dir.clone().unwrap_or_else(|| project_root.to_path_buf());
+    let cwd = run.working_dir.clone().unwrap_or_else(|| package_dir(project_root, Path::new(&run.entry_point)));
     let mut spec = CommandSpec::new(runtime(project_root), cwd)
         .args(run.vm_args.split_whitespace())
         .arg(run.entry_point.clone())

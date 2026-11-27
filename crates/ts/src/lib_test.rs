@@ -2,7 +2,7 @@ use fg_extension::Registry;
 
 use super::*;
 
-const SAMPLES: [(&str, &str); 5] = [
+const SAMPLES: [(&str, &str); 6] = [
     (
         JAVASCRIPT,
         "import fs from 'fs';\n\nclass Greeter {\n  hello() {\n    return <b>hi</b>;\n  }\n}\n\nfunction run() {\n  return 1;\n}\n",
@@ -14,6 +14,10 @@ const SAMPLES: [(&str, &str); 5] = [
     (TSX, "import React from 'react';\n\nfunction App() {\n  return <div>hi</div>;\n}\n"),
     (HTML, "<html>\n  <body>\n    <!-- note -->\n    <p>hi</p>\n  </body>\n</html>\n"),
     (CSS, "/* theme */\n.card {\n  color: red;\n}\n\n@media (min-width: 600px) {\n  .card {\n    color: blue;\n  }\n}\n"),
+    (
+        SCSS,
+        "/* theme */\n$accent: red;\n\n@mixin card($pad) {\n  padding: $pad;\n}\n\n.card {\n  @include card(4px);\n  color: $accent;\n  &:hover {\n    color: blue;\n  }\n}\n\n@media (min-width: 600px) {\n  .card {\n    color: blue;\n  }\n}\n",
+    ),
 ];
 
 fn grammar(language_id: &str) -> GrammarContribution {
@@ -54,7 +58,7 @@ fn every_language_has_a_grammar_and_an_icon() {
         assert!(contributions.grammars.iter().any(|g| g.language_id == language.id), "{} has no grammar", language.id);
         assert!(contributions.file_icons.iter().any(|i| i.language_id == language.id), "{} has no icon", language.id);
     }
-    assert_eq!(contributions.languages.len(), 5);
+    assert_eq!(contributions.languages.len(), 6);
 }
 
 #[test]
@@ -111,6 +115,7 @@ fn files_are_recognized_by_extension() {
         ("html", HTML),
         ("htm", HTML),
         ("css", CSS),
+        ("scss", SCSS),
     ] {
         assert_eq!(registry.language_for_extension(extension).map(|l| l.language.id.as_str()), Some(id), ".{extension}");
     }
@@ -165,4 +170,24 @@ fn a_files_tests_run_by_its_path_alone() {
     assert_eq!(TsExtension.file_test_filter(file, &[test]).as_deref(), Some("/p/calc.test.js"));
     let main = RunTarget { line: 0, kind: RunKind::Main, entry_point: "/p/calc.test.js".to_string(), label: "calc".to_string() };
     assert_eq!(TsExtension.file_test_filter(file, &[main]), None);
+}
+
+#[test]
+fn scss_parses_its_own_syntax_and_highlights_what_it_adds() {
+    let (_, source) = SAMPLES.iter().find(|(id, _)| *id == SCSS).unwrap();
+    let tree = parse(SCSS, source);
+    assert!(!tree.root_node().has_error(), "{}", tree.root_node().to_sexp());
+    let grammar = grammar(SCSS);
+    let query = tree_sitter::Query::new(&language_of(&grammar), grammar.highlight_query.as_deref().unwrap()).unwrap();
+    let mut cursor = tree_sitter::QueryCursor::new();
+    let mut captures = cursor.captures(&query, tree.root_node(), source.as_bytes());
+    let mut found = Vec::new();
+    use tree_sitter::StreamingIterator;
+    while let Some((m, index)) = captures.next() {
+        let capture = m.captures[*index];
+        found.push((query.capture_names()[capture.index as usize], &source[capture.node.byte_range()]));
+    }
+    for expected in [("keyword", "@mixin"), ("keyword.import", "@include"), ("property", "padding"), ("comment", "/* theme */")] {
+        assert!(found.contains(&expected), "no {expected:?} in {found:?}");
+    }
 }

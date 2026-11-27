@@ -1,6 +1,6 @@
 //! The language servers: `typescript-language-server` for JavaScript and
 //! TypeScript, and the VS Code HTML and CSS servers
-//! (`vscode-langservers-extracted`) for HTML and CSS.
+//! (`vscode-langservers-extracted`) for HTML, and CSS and SCSS.
 //!
 //! None is bundled; they are npm packages the user installs, in the project
 //! (`npm install --save-dev typescript typescript-language-server`) or
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use fg_extension::{LanguageServerContribution, ResolvedServerStart, ServerStartContext};
 
-use crate::{CSS, HTML, JAVASCRIPT, TSX, TYPESCRIPT};
+use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 
 pub const TYPESCRIPT_SERVER: &str = "typescript-language-server";
 pub const HTML_SERVER: &str = "vscode-html-language-server";
@@ -37,7 +37,7 @@ pub(crate) fn contributions() -> Vec<LanguageServerContribution> {
     vec![
         server(TYPESCRIPT_SERVER, "TypeScript Language Server", &[JAVASCRIPT, TYPESCRIPT, TSX]),
         server(HTML_SERVER, "HTML Language Server", &[HTML]),
-        server(CSS_SERVER, "CSS Language Server", &[CSS]),
+        server(CSS_SERVER, "CSS Language Server", &[CSS, SCSS]),
     ]
 }
 

@@ -21,7 +21,7 @@ fn each_server_serves_its_languages_and_is_started_over_stdio() {
     let by_id = |id: &str| servers.iter().find(|s| s.id == id).unwrap();
     assert_eq!(by_id(TYPESCRIPT_SERVER).language_ids, ["javascript", "typescript", "typescriptreact"]);
     assert_eq!(by_id(HTML_SERVER).language_ids, ["html"]);
-    assert_eq!(by_id(CSS_SERVER).language_ids, ["css"]);
+    assert_eq!(by_id(CSS_SERVER).language_ids, ["css", "scss"]);
     for server in &servers {
         assert_eq!(server.binary_name, server.id);
         assert_eq!(server.args, ["--stdio"]);

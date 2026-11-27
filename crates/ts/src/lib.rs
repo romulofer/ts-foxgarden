@@ -1,7 +1,7 @@
-//! JavaScript, TypeScript, HTML and CSS support for FoxGarden, as an extension.
+//! JavaScript, TypeScript, HTML, CSS and SCSS support for FoxGarden, as an extension.
 //!
-//! Contributes the five languages the web is written in — JavaScript (with
-//! JSX), TypeScript, TSX, HTML and CSS — each with its tree-sitter grammar,
+//! Contributes the languages the web is written in — JavaScript (with
+//! JSX), TypeScript, TSX, HTML, CSS and Sass's SCSS — each with its tree-sitter grammar,
 //! highlight query, node kinds for sticky scroll and folding, and file icon.
 //! Language servers for them (found in the project's `node_modules` or on `PATH`).
 //! A `node` build tool with no compile step runs a script, with a run marker on its
@@ -36,6 +36,7 @@ pub const TYPESCRIPT: &str = "typescript";
 pub const TSX: &str = "typescriptreact";
 pub const HTML: &str = "html";
 pub const CSS: &str = "css";
+pub const SCSS: &str = "scss";
 /// The build tool that runs a Node project: there is nothing to build, so it only
 /// launches scripts.
 pub const NODE_TOOL: &str = "node";
@@ -117,6 +118,7 @@ impl Extension for TsExtension {
                 language(TSX, "TSX", &["tsx"]),
                 language(HTML, "HTML", &["html", "htm"]),
                 language(CSS, "CSS", &["css"]),
+                language(SCSS, "SCSS", &["scss"]),
             ],
             grammars: vec![
                 GrammarContribution {
@@ -162,6 +164,14 @@ impl Extension for TsExtension {
                     highlight_query: Some(tree_sitter_css::HIGHLIGHTS_QUERY.to_string()),
                     node_kinds: css_node_kinds(),
                 },
+                // SCSS's grammar extends CSS's, and its own query only covers
+                // what SCSS adds (variables, mixins, control flow).
+                GrammarContribution {
+                    language_id: SCSS.to_string(),
+                    source: GrammarSource::Builtin(SCSS_LANGUAGE),
+                    highlight_query: Some(joined(&[tree_sitter_css::HIGHLIGHTS_QUERY, tree_sitter_scss::HIGHLIGHTS_QUERY])),
+                    node_kinds: css_node_kinds(),
+                },
             ],
             // Nerd Fonts devicons and seti glyphs.
             file_icons: vec![
@@ -170,11 +180,22 @@ impl Extension for TsExtension {
                 icon(TSX, '\u{e7ba}'),
                 icon(HTML, '\u{e736}'),
                 icon(CSS, '\u{e749}'),
+                icon(SCSS, '\u{e74b}'),
             ],
             ..Contributions::default()
         }
     }
 }
+
+// `tree-sitter-scss` hands its grammar over only as a `tree_sitter::Language`,
+// not as the `LanguageFn` constant the other grammar crates export, so its C
+// entry point is named here directly.
+unsafe extern "C" {
+    fn tree_sitter_scss() -> *const ();
+}
+
+/// The SCSS grammar, as the other grammars' `LANGUAGE` constants give theirs.
+const SCSS_LANGUAGE: tree_sitter_language::LanguageFn = unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_scss) };
 
 /// A `<script>` in an HTML page is JavaScript and a `<style>` is CSS.
 const HTML_INJECTIONS: &str = r#"

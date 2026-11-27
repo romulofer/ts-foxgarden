@@ -273,3 +273,12 @@ fn a_members_playwright_file_is_named_relative_to_the_member() {
     assert_eq!(line(&spec)[1..5], ["--no-install", "playwright", "test", relative]);
     assert_eq!(spec.cwd, root);
 }
+
+#[test]
+fn a_members_script_runs_in_the_member_unless_the_run_names_a_directory() {
+    let dir = workspace();
+    let run = RunSpec { entry_point: dir.path().join("packages/api/src/server.js").display().to_string(), ..RunSpec::default() };
+    assert_eq!(command(dir.path(), &run).cwd, dir.path().join("packages/api"));
+    let elsewhere = RunSpec { working_dir: Some(PathBuf::from("/elsewhere")), ..run };
+    assert_eq!(command(dir.path(), &elsewhere).cwd, PathBuf::from("/elsewhere"));
+}
