@@ -1,4 +1,4 @@
-//! Reading the JUnit-XML report Vitest, Node's test runner and Bun write.
+//! Reading the JUnit-XML report Vitest, Node's test runner, Bun and Playwright write.
 //!
 //! One `<testcase classname="" name="">` per test, with a nested `<failure>`
 //! (a failed assertion), `<error>` (an exception outside the assertions) or

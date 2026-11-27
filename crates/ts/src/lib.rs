@@ -5,9 +5,9 @@
 //! highlight query, node kinds for sticky scroll and folding, and file icon.
 //! Language servers for them (found in the project's `node_modules` or on `PATH`).
 //! A `node` build tool with no compile step runs a script, with a run marker on its
-//! `require.main === module` (or `import.meta.main`) guard, a ▶ on each Jest, Vitest, Bun
+//! `require.main === module` (or `import.meta.main`) guard, a ▶ on each Jest, Vitest, Bun, Playwright
 //! or `node:test` test and group, and each script of a
-//! `package.json` is a task in the command palette.
+//! `package.json`, and of each workspace member it names, is a task in the command palette.
 //!
 //! HTML and CSS belong here rather than in a framework extension: a Svelte
 //! component, a Vue file and a plain page all embed them.
@@ -15,7 +15,7 @@
 use std::path::Path;
 
 use fg_extension::{
-    BuildToolContribution, CommandSpec, ProjectTask, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
+    BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
     InjectionContribution, LanguageContribution, LanguageId, NodeKinds, ResolvedServerStart, ServerStartContext,
 };
 
@@ -26,6 +26,7 @@ mod report;
 mod run;
 mod scripts;
 mod test_entry;
+mod workspaces;
 mod server;
 
 pub const JAVASCRIPT: &str = "javascript";
@@ -69,6 +70,11 @@ impl Extension for TsExtension {
         } else {
             Vec::new()
         }
+    }
+
+    /// A test run of the file alone runs all of its tests (`run::test_command`).
+    fn file_test_filter(&self, file: &Path, targets: &[RunTarget]) -> Option<String> {
+        targets.iter().any(|target| target.kind != RunKind::Main).then(|| file.display().to_string())
     }
 
     fn test_command(&self, tool_id: &str, project_root: &Path, filter: &str) -> Option<CommandSpec> {

@@ -75,3 +75,31 @@ fn a_lockfile_wins_over_the_pinned_package_manager() {
 fn an_unknown_pinned_package_manager_is_npm() {
     assert_eq!(package_manager(project(r#"{"packageManager":"deno@2.0.0"}"#).path()), "npm");
 }
+
+fn write(root: &Path, file: &str, text: &str) {
+    let path = root.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn a_workspace_members_scripts_are_tasks_named_by_its_package_and_run_in_its_directory() {
+    let dir = project(r#"{"workspaces":["packages/*"],"scripts":{"lint":"x"}}"#);
+    write(dir.path(), "packages/web/package.json", r#"{"name":"@acme/web","scripts":{"dev":"vite"}}"#);
+    write(dir.path(), "packages/api/package.json", r#"{"scripts":{"start":"node ."}}"#);
+    let tasks = tasks(dir.path());
+    assert_eq!(labels(&tasks), ["npm: lint", "npm: packages/api \u{203a} start", "npm: @acme/web \u{203a} dev"]);
+    let command = tasks[2].command.to_command();
+    let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    assert_eq!(args, ["run", "dev"]);
+    assert_eq!(command.get_current_dir(), Some(dir.path().join("packages/web").as_path()));
+}
+
+#[test]
+fn a_pnpm_workspaces_members_run_through_pnpm() {
+    let dir = project("{}");
+    std::fs::write(dir.path().join("pnpm-lock.yaml"), "").unwrap();
+    std::fs::write(dir.path().join("pnpm-workspace.yaml"), "packages:\n  - 'apps/*'\n").unwrap();
+    write(dir.path(), "apps/site/package.json", r#"{"name":"site","scripts":{"build":"astro build"}}"#);
+    assert_eq!(labels(&tasks(dir.path())), ["pnpm: site \u{203a} build"]);
+}

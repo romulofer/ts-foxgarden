@@ -5,11 +5,11 @@
 //! files run too, on Node's own type stripping (on by default from 22.18), or on
 //! Bun's, which a project that uses Bun runs its files with.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fg_extension::{CommandSpec, RunSpec};
 
-use crate::report::report_path;
+use crate::report::{remove_reports, report_path};
 use crate::scripts;
 use crate::test_entry::SEPARATOR;
 
@@ -34,57 +34,93 @@ pub(crate) enum Runner {
     Vitest,
     Jest,
     Bun,
+    /// Playwright's (`@playwright/test`), for the files that import it.
+    Playwright,
     /// Node's own (`node --test`), when the project names no other.
     Node,
 }
 
-/// The test runner the project at `project_root` declares in its dependencies,
-/// else Bun's when it is a Bun project, else Node's own.
-pub(crate) fn runner(project_root: &Path) -> Runner {
-    let declared = |name: &str| {
-        let text = std::fs::read_to_string(project_root.join("package.json")).ok()?;
-        let package: serde_json::Value = serde_json::from_str(&text).ok()?;
-        ["dependencies", "devDependencies"].iter().find_map(|section| package.get(section)?.get(name)).map(|_| ())
+/// The directory of the package `file` belongs to: the nearest one above it,
+/// up to `project_root`, with a `package.json` of its own, else `project_root`.
+/// A workspace member's tests run from there, which is where its runner looks
+/// for its configuration.
+pub(crate) fn package_dir(project_root: &Path, file: &Path) -> PathBuf {
+    let file = project_root.join(file);
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(project_root))
+        .find(|dir| dir.join("package.json").is_file())
+        .unwrap_or(project_root)
+        .to_path_buf()
+}
+
+/// The test runner of `file`, in the package at `package_dir` of the project
+/// at `project_root`: Playwright's when the package or the root declares it and
+/// the file imports it (a project often has both browser tests and unit tests),
+/// else the one the package declares in its dependencies, else the one the root
+/// does (a workspace often declares its tools once, at the root), else Bun's
+/// when it is a Bun project, else Node's own.
+pub(crate) fn runner(project_root: &Path, package_dir: &Path, file: &Path) -> Runner {
+    let read = |dir: &Path| -> serde_json::Value {
+        let text = std::fs::read_to_string(dir.join("package.json")).unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or_default()
     };
-    if declared("vitest").is_some() {
-        Runner::Vitest
-    } else if declared("jest").is_some() {
-        Runner::Jest
-    } else if scripts::package_manager(project_root) == "bun" {
-        Runner::Bun
-    } else {
-        Runner::Node
+    let packages = if package_dir == project_root { vec![read(project_root)] } else { vec![read(package_dir), read(project_root)] };
+    let declares = |package: &serde_json::Value, name: &str| ["dependencies", "devDependencies"].iter().any(|section| package.get(section).and_then(|deps| deps.get(name)).is_some());
+    let imports_playwright = || std::fs::read_to_string(file).is_ok_and(|source| source.contains(PLAYWRIGHT));
+    if packages.iter().any(|package| declares(package, PLAYWRIGHT)) && imports_playwright() {
+        return Runner::Playwright;
+    }
+    let declared = packages.iter().find_map(|package| {
+        if declares(package, "vitest") {
+            Some(Runner::Vitest)
+        } else if declares(package, "jest") {
+            Some(Runner::Jest)
+        } else {
+            None
+        }
+    });
+    match declared {
+        Some(runner) => runner,
+        None if scripts::package_manager(project_root) == "bun" => Runner::Bun,
+        None => Runner::Node,
     }
 }
+
+/// The package Playwright's test runner comes in.
+const PLAYWRIGHT: &str = "@playwright/test";
 
 /// The process that runs the tests `filter` names: `<file>` alone for the
 /// whole file, or `<file>::<group>::<test>` for a group or one test, the entry
 /// point of a test marker. It also writes the run's report (see `report`),
-/// which a report left by an earlier run does not outlive.
+/// which a report left by an earlier run, by this runner or another, does not
+/// outlive. It runs in the file's package ([`package_dir`]), so a workspace
+/// member's tests run with that member's runner and configuration.
 pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
-    let report = report_path(project_root, runner(project_root));
-    let _ = std::fs::remove_file(&report);
-    with_report(project_root, filter, &report)
+    let file = filter.split(SEPARATOR).next().unwrap_or_default();
+    let package = package_dir(project_root, Path::new(file));
+    let runner = runner(project_root, &package, Path::new(file));
+    remove_reports(project_root);
+    with_report(project_root, &package, filter, runner, &report_path(project_root, runner))
 }
 
-fn with_report(project_root: &Path, filter: &str, report: &Path) -> CommandSpec {
+fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner, report: &Path) -> CommandSpec {
     let report = report.display().to_string();
     let mut parts = filter.split(SEPARATOR);
     let file = parts.next().unwrap_or_default().to_string();
     let names: Vec<&str> = parts.collect();
-    let cwd = project_root.to_path_buf();
-    let runner = runner(project_root);
+    let cwd = package.to_path_buf();
     match runner {
         Runner::Vitest | Runner::Jest => {
             let name = if runner == Runner::Vitest { "vitest" } else { "jest" };
-            let mut spec = local_binary(project_root, name);
+            let mut spec = local_binary(project_root, package, name);
             if runner == Runner::Vitest {
                 spec = spec.arg("run");
             }
             spec = spec.arg(file);
             if !names.is_empty() {
                 // Both match the pattern against the names of the groups and the test, joined by spaces.
-                spec = spec.args(["-t".to_string(), escape_regex(&names.join(" "))]);
+                spec = spec.args(["-t".to_string(), name_pattern(&names.join(" "))]);
             }
             // The console keeps its own reporter; the report is written beside it.
             if runner == Runner::Vitest {
@@ -96,9 +132,19 @@ fn with_report(project_root: &Path, filter: &str, report: &Path) -> CommandSpec 
         Runner::Bun => {
             let mut spec = CommandSpec::new(scripts::program("bun"), cwd).args(["test"]).arg(file);
             if !names.is_empty() {
-                spec = spec.args(["-t".to_string(), escape_regex(&names.join(" "))]);
+                spec = spec.args(["-t".to_string(), name_pattern(&names.join(" "))]);
             }
             spec.args(["--reporter=junit".to_string(), format!("--reporter-outfile={report}")])
+        }
+        Runner::Playwright => {
+            // A file argument is a regular expression over the test files' paths.
+            let relative = Path::new(&file).strip_prefix(package).map(|path| path.display().to_string()).unwrap_or(file);
+            let mut spec = local_binary(project_root, package, "playwright").arg("test").arg(escape_regex(&relative));
+            if !names.is_empty() {
+                // Matched against the project, file, groups and test names, joined by spaces.
+                spec = spec.args(["-g".to_string(), escape_regex(&names.join(" "))]);
+            }
+            spec.arg("--reporter=list,junit").env("PLAYWRIGHT_JUNIT_OUTPUT_FILE", report)
         }
         Runner::Node => {
             let mut spec = CommandSpec::new(if cfg!(windows) { "node.exe" } else { "node" }, cwd).arg("--test");
@@ -117,15 +163,50 @@ fn with_report(project_root: &Path, filter: &str, report: &Path) -> CommandSpec 
     }
 }
 
-/// The project's own `node_modules/.bin/<name>` when it has one, else `npx`
-/// without installing anything.
-fn local_binary(project_root: &Path, name: &str) -> CommandSpec {
-    let bin = project_root.join("node_modules").join(".bin").join(if cfg!(windows) { format!("{name}.cmd") } else { name.to_string() });
-    if bin.is_file() {
-        CommandSpec::new(bin, project_root.to_path_buf())
-    } else {
-        CommandSpec::new(scripts::program("npx"), project_root.to_path_buf()).args(["--no-install", name])
+/// `<name>` from the package's own `node_modules/.bin`, else from the
+/// project root's (where a workspace hoists its tools), else `npx` without
+/// installing anything; run in the package's directory either way.
+fn local_binary(project_root: &Path, package: &Path, name: &str) -> CommandSpec {
+    let file_name = if cfg!(windows) { format!("{name}.cmd") } else { name.to_string() };
+    let installed = [package, project_root].into_iter().map(|dir| dir.join("node_modules").join(".bin").join(&file_name)).find(|bin| bin.is_file());
+    match installed {
+        Some(bin) => CommandSpec::new(bin, package.to_path_buf()),
+        None => CommandSpec::new(scripts::program("npx"), package.to_path_buf()).args(["--no-install", name]),
     }
+}
+
+/// `name`, the name of a test or a table of tests, as a regular expression:
+/// literal, except that the placeholders a table's name is filled in from
+/// (`%s`, `%i`, `%#`, `$name`, `$row.field`) match anything. A plain name
+/// that happens to hold one matches a little more than itself, which runs a
+/// test too many rather than none.
+fn name_pattern(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut rest = name;
+    while let Some(ch) = rest.chars().next() {
+        let placeholder = match ch {
+            '%' => rest[1..].chars().next().filter(|c| "sdifjopc#$".contains(*c)).map(|_| 2),
+            '$' => {
+                let name_len = rest[1..].find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).unwrap_or(rest.len() - 1);
+                let name = rest[1..1 + name_len].trim_end_matches('.');
+                name.chars().next().filter(|c| c.is_alphabetic() || *c == '_').map(|_| 1 + name.len())
+            }
+            _ => None,
+        };
+        match placeholder {
+            Some(len) => {
+                out.push_str(".*");
+                rest = &rest[len..];
+            }
+            None => {
+                // `%%` is a literal `%`.
+                let len = if rest.starts_with("%%") { 2 } else { ch.len_utf8() };
+                out.push_str(&escape_regex(&ch.to_string()));
+                rest = &rest[len..];
+            }
+        }
+    }
+    out
 }
 
 /// `text` as a regular expression that matches exactly itself.

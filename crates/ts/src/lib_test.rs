@@ -157,3 +157,12 @@ fn package_json_marks_a_node_project_and_only_its_tool_runs_a_file() {
     assert!(TsExtension.run_command(NODE_TOOL, Path::new("/p"), &run).is_some_and(|spec| spec.is_ok()));
     assert!(TsExtension.run_command("maven", Path::new("/p"), &run).is_none());
 }
+
+#[test]
+fn a_files_tests_run_by_its_path_alone() {
+    let file = Path::new("/p/calc.test.js");
+    let test = RunTarget { line: 0, kind: RunKind::SingleTest, entry_point: "/p/calc.test.js::adds".to_string(), label: "adds".to_string() };
+    assert_eq!(TsExtension.file_test_filter(file, &[test]).as_deref(), Some("/p/calc.test.js"));
+    let main = RunTarget { line: 0, kind: RunKind::Main, entry_point: "/p/calc.test.js".to_string(), label: "calc".to_string() };
+    assert_eq!(TsExtension.file_test_filter(file, &[main]), None);
+}

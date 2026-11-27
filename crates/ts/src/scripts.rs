@@ -7,6 +7,8 @@ use std::path::Path;
 
 use fg_extension::{CommandSpec, ProjectTask};
 
+use crate::workspaces;
+
 /// The package managers a project can pin.
 const MANAGERS: [&str; 4] = ["npm", "pnpm", "yarn", "bun"];
 
@@ -27,29 +29,52 @@ pub(crate) fn package_manager(project_root: &Path) -> &'static str {
 }
 
 fn pinned_manager(project_root: &Path) -> Option<&'static str> {
-    let text = std::fs::read_to_string(project_root.join("package.json")).ok()?;
-    let package: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let package = package_json(project_root)?;
     let pinned = package.get("packageManager")?.as_str()?;
     MANAGERS.into_iter().find(|manager| pinned.split('@').next() == Some(manager))
 }
 
-/// One task per script in `project_root/package.json`, by name. Nothing when
-/// the file is missing or is not a JSON object with a `scripts` object.
+/// One task per script in `project_root/package.json`, by name, then one per
+/// script of each workspace member (`workspaces::members`), named by the
+/// member's package. Nothing for a `package.json` that is missing or is not a
+/// JSON object with a `scripts` object.
 pub(crate) fn tasks(project_root: &Path) -> Vec<ProjectTask> {
-    let Ok(text) = std::fs::read_to_string(project_root.join("package.json")) else { return Vec::new() };
-    let Ok(package) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new() };
-    let Some(scripts) = package.get("scripts").and_then(|scripts| scripts.as_object()) else { return Vec::new() };
     let manager = package_manager(project_root);
+    let mut tasks = package_tasks(project_root, manager, None);
+    for member in workspaces::members(project_root) {
+        let name = package_name(&member).unwrap_or_else(|| member.strip_prefix(project_root).unwrap_or(&member).display().to_string());
+        tasks.extend(package_tasks(&member, manager, Some(&name)));
+    }
+    tasks
+}
+
+/// The scripts of the package in `dir`, run there: a member's script runs in
+/// its own directory, which every one of the managers resolves against the
+/// workspace it sits in.
+fn package_tasks(dir: &Path, manager: &str, member: Option<&str>) -> Vec<ProjectTask> {
+    let Some(package) = package_json(dir) else { return Vec::new() };
+    let Some(scripts) = package.get("scripts").and_then(|scripts| scripts.as_object()) else { return Vec::new() };
     let mut names: Vec<&str> = scripts.iter().filter(|(_, command)| command.is_string()).map(|(name, _)| name.as_str()).collect();
     names.sort_unstable();
     names
         .into_iter()
         .map(|name| ProjectTask {
-            label: format!("{manager}: {name}"),
-            command: CommandSpec::new(program(manager), project_root.to_path_buf()).args(["run", name]),
+            label: match member {
+                None => format!("{manager}: {name}"),
+                Some(member) => format!("{manager}: {member} \u{203a} {name}"),
+            },
+            command: CommandSpec::new(program(manager), dir.to_path_buf()).args(["run", name]),
             report_dirs: Vec::new(),
         })
         .collect()
+}
+
+fn package_json(dir: &Path) -> Option<serde_json::Value> {
+    serde_json::from_str(&std::fs::read_to_string(dir.join("package.json")).ok()?).ok()
+}
+
+fn package_name(dir: &Path) -> Option<String> {
+    Some(package_json(dir)?.get("name")?.as_str()?.to_string())
 }
 
 /// The package managers but bun are scripts (`npm.cmd`) on Windows, which a

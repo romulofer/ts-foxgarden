@@ -1,6 +1,9 @@
 //! Finding the tests in a file for the run gutter: the `describe` / `suite`
-//! blocks and `test` / `it` calls of Jest, Vitest, Bun and `node:test`, which
-//! share one shape, `test("name", () => { ... })`.
+//! blocks and `test` / `it` calls of Jest, Vitest, Bun and `node:test`, and
+//! Playwright's `test.describe` / `test`, which share one shape,
+//! `test("name", () => { ... })`. A table of tests (`test.each(rows)("name %s", ...)`)
+//! gets one marker that runs every row: its name is a pattern, which
+//! [`crate::run`] turns into one that matches each row's name.
 //!
 //! Syntactic, like [`crate::main_guard`], so the markers are there the instant
 //! the file opens. The entry point is `<file>::<outer>::<inner>`: the file, then
@@ -11,8 +14,10 @@ use std::path::Path;
 use fg_extension::{RunKind, RunTarget};
 use tree_sitter::{Node, Tree};
 
-/// Calls that open a group of tests.
-const GROUPS: [&str; 2] = ["describe", "suite"];
+/// Calls that open a group of tests: Jest, Vitest, Bun and `node:test`'s
+/// `describe` / `suite`, and Playwright's `test.describe` (also run in order,
+/// `serial`, or at once, `parallel`).
+const GROUPS: [&str; 5] = ["describe", "suite", "test.describe", "test.describe.serial", "test.describe.parallel"];
 /// Calls that are one test.
 const TESTS: [&str; 2] = ["test", "it"];
 /// What separates the parts of an entry point's name.
@@ -70,21 +75,20 @@ fn visit(node: Node, source: &str, path: &str, groups: &mut Vec<String>, out: &m
 }
 
 /// What `call` is, when it is a group or a test with a literal name:
-/// `describe("a", ...)`, `it.only("a", ...)`.
+/// `describe("a", ...)`, `it.only("a", ...)`, `test.describe("a", ...)`, or a
+/// table of them, `test.each(rows)("adds %i", ...)`, whose name is the pattern
+/// each row's name is made from.
 fn test_call(call: Node, source: &str) -> Option<(RunKind, String)> {
     let function = call.child_by_field_name("function")?;
-    let callee = match function.kind() {
-        "identifier" => &source[function.byte_range()],
-        // `test.only(...)` runs, `test.skip(...)` and `test.each(...)` are not worth a ▶.
-        "member_expression" => {
-            let property = &source[function.child_by_field_name("property")?.byte_range()];
-            if property != "only" {
-                return None;
-            }
-            &source[function.child_by_field_name("object")?.byte_range()]
-        }
-        _ => return None,
+    let callee = if function.kind() == "call_expression" {
+        // `test.each(rows)(...)`, or with a tagged template, ``test.each`a | b`(...)``.
+        let path = dotted(function.child_by_field_name("function")?, source)?;
+        path.strip_suffix(".each")?.to_string()
+    } else {
+        dotted(function, source)?
     };
+    // `test.only(...)` runs; `test.skip(...)`, `test.todo(...)` and the rest are not worth a ▶.
+    let callee = callee.strip_suffix(".only").unwrap_or(&callee);
     let kind = if GROUPS.contains(&callee) {
         RunKind::Test
     } else if TESTS.contains(&callee) {
@@ -94,6 +98,19 @@ fn test_call(call: Node, source: &str) -> Option<(RunKind, String)> {
     };
     let name = literal(call.child_by_field_name("arguments")?.named_child(0)?, source)?;
     Some((kind, name))
+}
+
+/// `node` as `a.b.c` when it is a name or a chain of plain property accesses.
+fn dotted(node: Node, source: &str) -> Option<String> {
+    match node.kind() {
+        "identifier" => Some(source[node.byte_range()].to_string()),
+        "member_expression" => {
+            let object = dotted(node.child_by_field_name("object")?, source)?;
+            let property = node.child_by_field_name("property")?;
+            (property.kind() == "property_identifier").then(|| format!("{object}.{}", &source[property.byte_range()]))
+        }
+        _ => None,
+    }
 }
 
 /// The text of a string or a template without substitutions, when it has no

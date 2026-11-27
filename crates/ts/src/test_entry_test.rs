@@ -44,10 +44,50 @@ fn a_test_in_a_function_callback_and_a_template_name_count() {
 }
 
 #[test]
-fn only_is_marked_and_skip_and_each_are_not() {
+fn only_is_marked_and_skip_and_todo_are_not() {
     assert_eq!(targets("it.only('a', () => {});\n").len(), 1);
     assert!(targets("it.skip('a', () => {});\n").is_empty());
-    assert!(targets("it.each([1])('a %s', () => {});\n").is_empty());
+    assert!(targets("test.todo('a');\n").is_empty());
+    assert!(targets("test.skip.each([1])('a %s', () => {});\n").is_empty());
+}
+
+#[test]
+fn a_table_of_tests_gets_one_marker_named_by_its_pattern() {
+    let found = targets("describe.each([[1]])('with %i', () => {\n  it.each([2, 3])('adds $a', () => {});\n});\n");
+    assert_eq!(
+        found,
+        [
+            (0, RunKind::Test, "/p/calc.test.js::with %i".to_string()),
+            (1, RunKind::SingleTest, "/p/calc.test.js::with %i::adds $a".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_table_in_a_tagged_template_and_an_only_table_count() {
+    assert_eq!(targets("test.each`\n  a | b\n  ${1} | ${2}\n`('$a and $b', () => {});\n")[0].2, "/p/calc.test.js::$a and $b");
+    assert_eq!(targets("test.only.each([1])('one %s', () => {});\n").len(), 1);
+}
+
+#[test]
+fn playwrights_groups_are_groups_in_any_mode() {
+    let source = "import { test } from '@playwright/test';\ntest.describe('login', () => {\n  test('works', async ({ page }) => {});\n});\n\
+                  test.describe.serial('s', () => {});\ntest.describe.parallel.only('p', () => {});\n";
+    let found = targets_in("/p/e2e/login.spec.ts", source);
+    assert_eq!(
+        found,
+        [
+            (1, RunKind::Test, "/p/e2e/login.spec.ts::login".to_string()),
+            (2, RunKind::SingleTest, "/p/e2e/login.spec.ts::login::works".to_string()),
+            (4, RunKind::Test, "/p/e2e/login.spec.ts::s".to_string()),
+            (5, RunKind::Test, "/p/e2e/login.spec.ts::p".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn playwrights_hooks_and_configuration_are_not_tests() {
+    assert!(targets("test.describe.configure({ mode: 'serial' });\ntest.beforeEach(async () => {});\ntest.use({ locale: 'en' });\n").is_empty());
 }
 
 #[test]

@@ -33,6 +33,19 @@ fn a_relative_frame_after_a_marker_is_found() {
 }
 
 #[test]
+fn a_playwright_failure_points_at_its_assertion_not_its_title() {
+    let dir = project(&["e2e/login.spec.ts"]);
+    let path = dir.path().join("e2e/login.spec.ts");
+    // What Playwright 1.61 writes into its JUnit report's `<failure>`.
+    let detail = format!(
+        "  e2e/login.spec.ts:4:7 \u{203a} login (form) \u{203a} fails \u{2500}\u{2500}\u{2500}\n\n    Error: expect(received).toBe(expected)\n\n    > 9 |   test('fails', async () => {{ expect(1).toBe(2); }});\n        at {}:9:41\n\n    Error Context: test-results/x/error-context.md",
+        path.display()
+    );
+    let location = failure_location(dir.path(), &failed(&detail)).unwrap();
+    assert_eq!((location.path, location.line), (path, 9));
+}
+
+#[test]
 fn a_frame_without_a_column_is_found() {
     let dir = project(&["a.test.js"]);
     assert_eq!(failure_location(dir.path(), &failed("at a.test.js:9")).unwrap().line, 9);
@@ -60,6 +73,18 @@ fn a_passing_case_has_no_location() {
 }
 
 #[test]
+fn results_read_a_junit_report_in_a_jest_project_that_a_playwright_run_wrote() {
+    let dir = project(&[]);
+    std::fs::write(dir.path().join("package.json"), r#"{"devDependencies":{"jest":"^29","@playwright/test":"^1"}}"#).unwrap();
+    let path = report_path(dir.path(), Runner::Playwright);
+    std::fs::write(&path, r#"<testsuites><testsuite><testcase classname="login.spec.ts" name="login › works"/></testsuite></testsuites>"#).unwrap();
+    let cases = results(dir.path());
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(cases.len(), 1);
+    assert_eq!(cases[0].name, "login › works");
+}
+
+#[test]
 fn results_read_the_report_of_the_runner_the_project_uses() {
     let dir = project(&[]);
     std::fs::write(dir.path().join("package.json"), r#"{"devDependencies":{"jest":"^29"}}"#).unwrap();
@@ -76,4 +101,12 @@ fn no_report_is_no_results() {
     let dir = project(&[]);
     let _ = std::fs::remove_file(report_path(dir.path(), Runner::Node));
     assert!(results(dir.path()).is_empty());
+}
+
+#[test]
+fn a_frame_relative_to_a_workspace_member_is_found() {
+    let dir = project(&["packages/web/package.json", "packages/web/src/a.test.ts"]);
+    std::fs::write(dir.path().join("package.json"), r#"{"workspaces":["packages/*"]}"#).unwrap();
+    let location = failure_location(dir.path(), &failed("AssertionError: x\n ❯ src/a.test.ts:3:9")).unwrap();
+    assert_eq!((location.path, location.line), (dir.path().join("packages/web/src/a.test.ts"), 3));
 }

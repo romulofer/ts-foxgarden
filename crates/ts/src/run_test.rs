@@ -113,6 +113,57 @@ fn vitest_wins_over_a_bun_lockfile() {
 }
 
 #[test]
+fn a_tables_placeholders_match_any_rows_name() {
+    assert_eq!(name_pattern("adds %i to %s (%#)"), "adds .* to .* \\(.*\\)");
+    assert_eq!(name_pattern("$a plus $row.b is $expected."), ".* plus .* is .*\\.");
+    assert_eq!(name_pattern("100%% of $5 at $"), "100% of \\$5 at \\$");
+}
+
+#[test]
+fn a_table_run_matches_every_row_with_vitest() {
+    let dir = project_with(r#"{"devDependencies":{"vitest":"^2"}}"#, &[]);
+    let line = line(&test_command(dir.path(), "/p/calc.test.ts::Calc::adds %i"));
+    assert_eq!(line[5..7], ["-t", "Calc adds .*"]);
+}
+
+fn playwright_project(spec: &str) -> tempfile::TempDir {
+    let dir = project_with(r#"{"devDependencies":{"@playwright/test":"^1","vitest":"^2"}}"#, &[]);
+    std::fs::create_dir_all(dir.path().join("e2e")).unwrap();
+    std::fs::write(dir.path().join("e2e/login.spec.ts"), spec).unwrap();
+    std::fs::write(dir.path().join("e2e/unit.test.ts"), "import { test } from 'vitest';\n").unwrap();
+    dir
+}
+
+#[test]
+fn a_file_that_imports_playwright_runs_with_playwright_and_its_junit_report() {
+    let dir = playwright_project("import { test, expect } from '@playwright/test';\n");
+    let file = dir.path().join("e2e/login.spec.ts");
+    let spec = test_command(dir.path(), &format!("{}::login::works", file.display()));
+    let line = line(&spec);
+    let relative = if cfg!(windows) { "e2e\\\\login\\.spec\\.ts" } else { "e2e\\/login\\.spec\\.ts" };
+    assert_eq!(line[1..7], ["--no-install", "playwright", "test", relative, "-g", "login works"]);
+    assert_eq!(line[7], "--reporter=list,junit");
+    let report = crate::report::report_path(dir.path(), Runner::Playwright);
+    assert!(spec.env.contains(&("PLAYWRIGHT_JUNIT_OUTPUT_FILE".to_string(), report.display().to_string())));
+    assert_eq!(report.extension().unwrap(), "xml");
+}
+
+#[test]
+fn a_unit_test_beside_playwright_ones_keeps_the_projects_runner() {
+    let dir = playwright_project("import { test } from '@playwright/test';\n");
+    let file = dir.path().join("e2e/unit.test.ts");
+    assert!(line(&test_command(dir.path(), &file.display().to_string())).iter().any(|a| a == "vitest"));
+}
+
+#[test]
+fn an_import_of_playwright_without_the_dependency_is_not_a_playwright_run() {
+    let dir = project_with("{}", &[]);
+    std::fs::write(dir.path().join("a.spec.ts"), "import { test } from '@playwright/test';\n").unwrap();
+    let file = dir.path().join("a.spec.ts");
+    assert_eq!(line(&test_command(dir.path(), &file.display().to_string()))[1], "--test");
+}
+
+#[test]
 fn a_name_is_matched_literally() {
     assert_eq!(escape_regex("a.b (c) [d] $e ^f* g+ h? |i| {j} \\k /l"), "a\\.b \\(c\\) \\[d\\] \\$e \\^f\\* g\\+ h\\? \\|i\\| \\{j\\} \\\\k \\/l");
 }
@@ -148,10 +199,77 @@ fn each_runner_is_asked_for_a_report_at_the_projects_path_beside_its_console_out
 }
 
 #[test]
-fn a_report_an_earlier_run_left_is_removed_before_the_next() {
+fn a_report_an_earlier_run_left_is_removed_before_the_next_whichever_runner_wrote_it() {
     let dir = project_with("{}", &[]);
-    let report = crate::report::report_path(dir.path(), Runner::Node);
-    std::fs::write(&report, "stale").unwrap();
+    let xml = crate::report::report_path(dir.path(), Runner::Node);
+    let json = crate::report::report_path(dir.path(), Runner::Jest);
+    std::fs::write(&xml, "stale").unwrap();
+    std::fs::write(&json, "stale").unwrap();
     test_command(dir.path(), "/p/a.test.js");
-    assert!(!report.exists());
+    assert!(!xml.exists() && !json.exists());
+}
+
+/// A workspace whose root declares Vitest and whose `packages/api` member
+/// declares Jest; `packages/web` declares nothing.
+fn workspace() -> tempfile::TempDir {
+    let dir = project_with(r#"{"workspaces":["packages/*"],"devDependencies":{"vitest":"^2"}}"#, &[]);
+    for (member, package) in [("api", r#"{"name":"api","devDependencies":{"jest":"^29"}}"#), ("web", r#"{"name":"web"}"#)] {
+        let root = dir.path().join("packages").join(member);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("package.json"), package).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn a_members_test_runs_in_the_member_with_the_runner_it_declares() {
+    let dir = workspace();
+    let file = dir.path().join("packages/api/src/calc.test.js");
+    let spec = test_command(dir.path(), &format!("{}::adds", file.display()));
+    assert_eq!(spec.cwd, dir.path().join("packages/api"));
+    assert_eq!(line(&spec)[1..3], ["--no-install", "jest"]);
+}
+
+#[test]
+fn a_member_that_declares_no_runner_uses_the_roots() {
+    let dir = workspace();
+    let file = dir.path().join("packages/web/src/view.test.ts");
+    let spec = test_command(dir.path(), &file.display().to_string());
+    assert_eq!(spec.cwd, dir.path().join("packages/web"));
+    assert_eq!(line(&spec)[1..4], ["--no-install", "vitest", "run"]);
+}
+
+#[test]
+fn a_members_runner_comes_from_its_own_binaries_else_the_hoisted_ones() {
+    let dir = workspace();
+    let bin = if cfg!(windows) { "vitest.cmd" } else { "vitest" };
+    let file = dir.path().join("packages/web/src/view.test.ts").display().to_string();
+    std::fs::create_dir_all(dir.path().join("node_modules/.bin")).unwrap();
+    std::fs::write(dir.path().join("node_modules/.bin").join(bin), "").unwrap();
+    assert_eq!(PathBuf::from(&line(&test_command(dir.path(), &file))[0]), dir.path().join("node_modules/.bin").join(bin));
+
+    let own = dir.path().join("packages/web/node_modules/.bin");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join(bin), "").unwrap();
+    assert_eq!(PathBuf::from(&line(&test_command(dir.path(), &file))[0]), own.join(bin));
+}
+
+#[test]
+fn a_file_outside_any_package_runs_from_the_root() {
+    let dir = workspace();
+    let file = dir.path().join("scripts/tool.test.js");
+    assert_eq!(package_dir(dir.path(), &file), dir.path());
+    assert_eq!(package_dir(dir.path(), Path::new("/elsewhere/a.test.js")), dir.path(), "never above the project");
+}
+
+#[test]
+fn a_members_playwright_file_is_named_relative_to_the_member() {
+    let dir = workspace();
+    let root = dir.path().join("packages/web");
+    std::fs::write(root.join("package.json"), r#"{"devDependencies":{"@playwright/test":"^1"}}"#).unwrap();
+    std::fs::write(root.join("src/login.spec.ts"), "import { test } from '@playwright/test';\n").unwrap();
+    let spec = test_command(dir.path(), &root.join("src/login.spec.ts").display().to_string());
+    let relative = if cfg!(windows) { "src\\\\login\\.spec\\.ts" } else { "src\\/login\\.spec\\.ts" };
+    assert_eq!(line(&spec)[1..5], ["--no-install", "playwright", "test", relative]);
+    assert_eq!(spec.cwd, root);
 }
