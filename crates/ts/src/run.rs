@@ -21,9 +21,9 @@ use crate::test_entry::SEPARATOR;
 pub(crate) fn command(project_root: &Path, run: &RunSpec) -> CommandSpec {
     let cwd = run.working_dir.clone().unwrap_or_else(|| package_dir(project_root, Path::new(&run.entry_point)));
     let mut spec = CommandSpec::new(runtime(project_root), cwd)
-        .args(run.vm_args.split_whitespace())
+        .args(run.vm_arguments())
         .arg(run.entry_point.clone())
-        .args(run.program_args.split_whitespace());
+        .args(run.program_arguments());
     for (key, value) in &run.env {
         spec = spec.env(key.clone(), value.clone());
     }
