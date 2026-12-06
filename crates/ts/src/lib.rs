@@ -16,7 +16,7 @@ use std::path::Path;
 
 use fg_extension::{
     BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
-    InjectionContribution, LanguageContribution, LanguageId, NodeKinds, ResolvedServerStart, ServerStartContext,
+    CommentTokens, InjectionContribution, LanguageContribution, LanguageId, NodeKinds, ResolvedServerStart, ServerStartContext,
 };
 
 mod jest_report;
@@ -113,12 +113,12 @@ impl Extension for TsExtension {
                 InjectionContribution { language_id: LanguageId::from(TSX), query: format!("{TEMPLATE_INJECTIONS}{JSX_INJECTIONS}") },
             ],
             languages: vec![
-                language(JAVASCRIPT, "JavaScript", &["js", "mjs", "cjs", "jsx"]),
-                language(TYPESCRIPT, "TypeScript", &["ts", "mts", "cts"]),
-                language(TSX, "TSX", &["tsx"]),
-                language(HTML, "HTML", &["html", "htm"]),
-                language(CSS, "CSS", &["css"]),
-                language(SCSS, "SCSS", &["scss"]),
+                language(JAVASCRIPT, "JavaScript", &["js", "mjs", "cjs", "jsx"], CommentTokens::c_style()),
+                language(TYPESCRIPT, "TypeScript", &["ts", "mts", "cts"], CommentTokens::c_style()),
+                language(TSX, "TSX", &["tsx"], CommentTokens::c_style()),
+                language(HTML, "HTML", &["html", "htm"], CommentTokens::block("<!--", "-->")),
+                language(CSS, "CSS", &["css"], CommentTokens::block("/*", "*/")),
+                language(SCSS, "SCSS", &["scss"], CommentTokens::c_style()),
             ],
             grammars: vec![
                 GrammarContribution {
@@ -245,12 +245,13 @@ const JSX_INJECTIONS: &str = r#"
  (#set! injection.language "css"))
 "#;
 
-fn language(id: &str, display_name: &str, extensions: &[&str]) -> LanguageContribution {
+fn language(id: &str, display_name: &str, extensions: &[&str], comments: CommentTokens) -> LanguageContribution {
     LanguageContribution {
         id: LanguageId::from(id),
         display_name: display_name.to_string(),
         file_extensions: extensions.iter().map(|e| (*e).to_string()).collect(),
         filename_patterns: Vec::new(),
+        comments,
     }
 }
 
