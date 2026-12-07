@@ -1,5 +1,11 @@
 use super::*;
 
+/// The servers' resolution with no global Node folders, so a server installed
+/// on this machine does not change what the tests see.
+fn resolve(server_id: &str, context: &ServerStartContext) -> Option<ResolvedServerStart> {
+    resolve_in(server_id, context, &NodeEnv::default())
+}
+
 fn context(root: &Path, configured: &str) -> ServerStartContext {
     ServerStartContext {
         configured_binary: configured.to_string(),
@@ -27,6 +33,35 @@ fn each_server_serves_its_languages_and_is_started_over_stdio() {
         assert_eq!(server.args, ["--stdio"]);
         assert!(server.install.is_none(), "the user installs {}", server.id);
     }
+}
+
+#[test]
+fn a_server_installed_globally_under_nvm_runs_through_that_versions_node() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let node = install(home.path(), ".nvm/versions/node/v22.14.0/bin/node");
+    let server = install(home.path(), ".nvm/versions/node/v22.14.0/bin/typescript-language-server");
+    let env = NodeEnv { home: Some(home.path().to_path_buf()), ..NodeEnv::default() };
+
+    let started = resolve_in(TYPESCRIPT_SERVER, &context(dir.path(), ""), &env).unwrap();
+
+    assert_eq!(started.binary, node);
+    assert_eq!(started.args, [server.display().to_string(), "--stdio".to_string()]);
+}
+
+#[test]
+fn an_install_in_the_project_wins_over_a_global_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = install(dir.path(), "node_modules/.bin/vscode-css-language-server");
+    let home = tempfile::tempdir().unwrap();
+    install(home.path(), ".nvm/versions/node/v22.14.0/bin/node");
+    install(home.path(), ".nvm/versions/node/v22.14.0/bin/vscode-css-language-server");
+    let env = NodeEnv { home: Some(home.path().to_path_buf()), ..NodeEnv::default() };
+
+    let started = resolve_in(CSS_SERVER, &context(dir.path(), ""), &env).unwrap();
+
+    assert_eq!(started.binary, local);
+    assert_eq!(started.args, ["--stdio"]);
 }
 
 #[test]

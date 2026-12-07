@@ -6,12 +6,14 @@
 //! (`npm install --save-dev typescript typescript-language-server`) or
 //! globally. A project on TypeScript 7 needs only `typescript`: its native
 //! compiler is the server. Each is found in the project's `node_modules/.bin` first, then on
-//! `PATH`, and a path configured in Settings wins over both.
+//! `PATH`, then in a Node version manager's or npm's global folder (`node_global`), and a
+//! path configured in Settings wins over all of them.
 
 use std::path::{Path, PathBuf};
 
 use fg_extension::{LanguageServerContribution, ResolvedServerStart, ServerStartContext};
 
+use crate::node_global::{self, NodeEnv};
 use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 
 pub const TYPESCRIPT_SERVER: &str = "typescript-language-server";
@@ -72,6 +74,11 @@ fn is_native_compiler(binary: &Path) -> bool {
 /// `typescript-language-server`, pointed at the project's `tsserver.js` when it
 /// has one, so types and language features match the version the project uses.
 pub(crate) fn resolve(server_id: &str, context: &ServerStartContext) -> Option<ResolvedServerStart> {
+    resolve_in(server_id, context, &NodeEnv::current())
+}
+
+/// `resolve`, with the environment the global folders are searched in.
+fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> Option<ResolvedServerStart> {
     let owned = contributions().into_iter().find(|server| server.id == server_id)?;
     let root = context.project_root.as_deref();
     let configured = context.configured_binary.trim();
@@ -81,12 +88,18 @@ pub(crate) fn resolve(server_id: &str, context: &ServerStartContext) -> Option<R
         .then(|| root.filter(|root| project_typescript_major(root).is_some_and(|major| major >= 7)))
         .flatten()
         .and_then(|root| project_program(root, "tsc"));
+    let mut args = owned.args;
     let binary = if !configured.is_empty() {
         PathBuf::from(configured)
     } else if let Some(tsc) = native {
         tsc
+    } else if let Some(installed) = root.and_then(|root| project_program(root, &owned.binary_name)) {
+        installed
+    } else if let Some(global) = node_global::find(&owned.binary_name, env) {
+        args.splice(0..0, global.leading_args);
+        global.binary
     } else {
-        root.and_then(|root| project_program(root, &owned.binary_name)).unwrap_or_else(|| PathBuf::from(&owned.binary_name))
+        PathBuf::from(&owned.binary_name)
     };
 
     if is_native_compiler(&binary) {
@@ -102,7 +115,7 @@ pub(crate) fn resolve(server_id: &str, context: &ServerStartContext) -> Option<R
         .flatten();
     Some(ResolvedServerStart {
         binary,
-        args: owned.args,
+        args,
         initialization_options: tsserver.as_deref().map(initialization_options),
         // A session started before the project installed its TypeScript is
         // replaced by one that uses it.

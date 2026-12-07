@@ -3,7 +3,8 @@
 //! Contributes the languages the web is written in — JavaScript (with
 //! JSX), TypeScript, TSX, HTML, CSS and Sass's SCSS — each with its tree-sitter grammar,
 //! highlight query, node kinds for sticky scroll and folding, and file icon.
-//! Language servers for them (found in the project's `node_modules` or on `PATH`).
+//! Language servers for them (found in the project's `node_modules`, on `PATH`, or in a Node
+//! version manager's or npm's global folder).
 //! A `node` build tool with no compile step runs a script, with a run marker on its
 //! `require.main === module` (or `import.meta.main`) guard, a ▶ on each Jest, Vitest, Bun, Playwright
 //! or `node:test` test and group, and each script of a
@@ -22,6 +23,7 @@ use fg_extension::{
 mod jest_report;
 mod junit;
 mod main_guard;
+mod node_global;
 mod report;
 mod run;
 mod scripts;
