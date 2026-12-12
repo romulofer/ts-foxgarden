@@ -114,3 +114,12 @@ fn spec_files_underscore_names_and_test_directories_count() {
         assert_eq!(targets_in(file, "test('a', () => {});\n").len(), 1, "{file}");
     }
 }
+
+/// A callee's name is read off its property chain, which used to recurse once
+/// per `.` until the stack overflowed (`TECHNICAL_DEBT.md` #31).
+#[test]
+fn a_callee_chained_far_deeper_than_the_stack_allows_is_read_without_overflowing() {
+    let chain = format!("test{}", ".x".repeat(200_000));
+    assert!(targets(&format!("{chain}('a', () => {{}});\n")).is_empty());
+    assert_eq!(targets("test.only('a', () => {});\n").len(), 1, "a short chain still names the callee");
+}

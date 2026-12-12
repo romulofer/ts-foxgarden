@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use fg_extension::{RunKind, RunTarget};
+use fg_extension::{RunKind, RunTarget, Walk, walk_tree};
 use tree_sitter::{Node, Tree};
 
 /// Calls that open a group of tests: Jest, Vitest, Bun and `node:test`'s
@@ -30,7 +30,7 @@ pub(crate) fn test_targets(tree: &Tree, source: &str, file: &Path) -> Vec<RunTar
         return Vec::new();
     }
     let mut out = Vec::new();
-    visit(tree.root_node(), source, &file.display().to_string(), &mut Vec::new(), &mut out);
+    visit(tree.root_node(), source, &file.display().to_string(), &mut out);
     out
 }
 
@@ -45,33 +45,35 @@ fn can_hold_tests(kind: &str) -> bool {
     )
 }
 
-fn visit(node: Node, source: &str, path: &str, groups: &mut Vec<String>, out: &mut Vec<RunTarget>) {
-    let mut opened = false;
-    if node.kind() == "call_expression"
-        && let Some((kind, name)) = test_call(node, source)
-    {
-        let mut parts = groups.clone();
-        parts.push(name.clone());
-        out.push(RunTarget {
-            line: node.start_position().row,
-            kind,
-            entry_point: format!("{path}{SEPARATOR}{}", parts.join(SEPARATOR)),
-            label: name.clone(),
-        });
-        if kind == RunKind::Test {
-            groups.push(name);
-            opened = true;
+/// Walks `root` for test calls, each named under the groups enclosing it.
+/// `groups` holds each open group with its depth: a node at or above a
+/// group's depth is past that group's callback.
+fn visit(root: Node, source: &str, path: &str, out: &mut Vec<RunTarget>) {
+    let mut groups: Vec<(usize, String)> = Vec::new();
+    walk_tree(root, |node, depth| {
+        if depth > 0 && (!node.is_named() || !can_hold_tests(node.kind())) {
+            return Walk::Skip;
         }
-    }
-    let mut cursor = node.walk();
-    for child in node.named_children(&mut cursor) {
-        if can_hold_tests(child.kind()) {
-            visit(child, source, path, groups, out);
+        while groups.last().is_some_and(|(open_at, _)| *open_at >= depth) {
+            groups.pop();
         }
-    }
-    if opened {
-        groups.pop();
-    }
+        if node.kind() == "call_expression"
+            && let Some((kind, name)) = test_call(node, source)
+        {
+            let mut parts: Vec<&str> = groups.iter().map(|(_, group)| group.as_str()).collect();
+            parts.push(&name);
+            out.push(RunTarget {
+                line: node.start_position().row,
+                kind,
+                entry_point: format!("{path}{SEPARATOR}{}", parts.join(SEPARATOR)),
+                label: name.clone(),
+            });
+            if kind == RunKind::Test {
+                groups.push((depth, name));
+            }
+        }
+        Walk::Descend
+    });
 }
 
 /// What `call` is, when it is a group or a test with a literal name:
@@ -101,16 +103,28 @@ fn test_call(call: Node, source: &str) -> Option<(RunKind, String)> {
 }
 
 /// `node` as `a.b.c` when it is a name or a chain of plain property accesses.
+/// Walks the chain in a loop, not by recursion: a chain can be as long as a
+/// file is (`TECHNICAL_DEBT.md` #31).
 fn dotted(node: Node, source: &str) -> Option<String> {
-    match node.kind() {
-        "identifier" => Some(source[node.byte_range()].to_string()),
-        "member_expression" => {
-            let object = dotted(node.child_by_field_name("object")?, source)?;
-            let property = node.child_by_field_name("property")?;
-            (property.kind() == "property_identifier").then(|| format!("{object}.{}", &source[property.byte_range()]))
+    let mut properties = Vec::new();
+    let mut current = node;
+    while current.kind() == "member_expression" {
+        let property = current.child_by_field_name("property")?;
+        if property.kind() != "property_identifier" {
+            return None;
         }
-        _ => None,
+        properties.push(&source[property.byte_range()]);
+        current = current.child_by_field_name("object")?;
     }
+    if current.kind() != "identifier" {
+        return None;
+    }
+    let mut out = source[current.byte_range()].to_string();
+    for property in properties.iter().rev() {
+        out.push('.');
+        out.push_str(property);
+    }
+    Some(out)
 }
 
 /// The text of a string or a template without substitutions, when it has no
