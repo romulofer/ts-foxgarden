@@ -17,7 +17,7 @@ use std::path::Path;
 
 use fg_extension::{
     BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
-    CommentTokens, InjectionContribution, LanguageContribution, LanguageId, NodeKinds, ResolvedServerStart, ServerStartContext,
+    CommentTokens, InjectionContribution, LanguageContribution, LanguageId, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext,
 };
 
 mod jest_report;
@@ -27,6 +27,7 @@ mod node_global;
 mod report;
 mod run;
 mod scripts;
+mod semicolons;
 mod test_entry;
 mod workspaces;
 mod server;
@@ -100,8 +101,17 @@ impl Extension for TsExtension {
         (tool_id == NODE_TOOL).then(|| Ok(run::command(project_root, run)))
     }
 
+    fn save_action_edits(&self, action_id: &str, language_id: &str, tree: &tree_sitter::Tree, source: &str) -> Vec<SaveEdit> {
+        if action_id == semicolons::SEMICOLONS_ACTION && [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id) {
+            semicolons::missing_semicolons(tree, source)
+        } else {
+            Vec::new()
+        }
+    }
+
     fn contributions(&self) -> Contributions {
         Contributions {
+            save_actions: vec![semicolons::contribution()],
             build_tools: vec![BuildToolContribution {
                 id: NODE_TOOL.to_string(),
                 display_name: "Node.js".to_string(),

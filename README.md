@@ -27,6 +27,15 @@ Server Protocol uses, because the id is also the `languageId` a server is told a
 document has. In an HTML page, `<script>` is highlighted as JavaScript and
 `<style>` as CSS.
 
+## Semicolons on save
+
+Settings ▸ *Add Missing Semicolons on Save (JavaScript/TypeScript)*, off by
+default, writes in the `;` that automatic semicolon insertion lets a JavaScript,
+TypeScript or TSX file leave out, as Prettier's default style does: after each
+statement, type alias, overload signature and class field, and after an
+interface or object-type member that ends its line. It reads the syntax tree, so
+no server is needed; a statement with a syntax error inside is left alone.
+
 ## Language servers
 
 None is bundled; they are npm packages. FoxGarden looks for each in the project's
