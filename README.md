@@ -36,6 +36,18 @@ statement, type alias, overload signature and class field, and after an
 interface or object-type member that ends its line. It reads the syntax tree, so
 no server is needed; a statement with a syntax error inside is left alone.
 
+## Import paths
+
+Typing `/` inside an import's path (`import { Task } from '../'`, `export ... from`,
+`require('./')`, `import('./')`, `import x = require('./')`) lists that folder,
+relative to the file; a folder accepted lists what is inside it. A script's
+`.ts`, `.tsx`, `.js`, `.jsx` and `.d.ts` are left out of the name unless the
+file's other relative imports already spell theirs (`'./task.js'`). A name
+starting with neither `./` nor `../` is a package and is not completed.
+Stylesheets get the same in `@import`, `@use`, `@forward` and `url(...)`,
+relative even without `./`; SCSS's `@use` leaves out `.scss`. Ctrl+Space
+inside such a string lists the folder too. No server is needed.
+
 ## Language servers
 
 None is bundled; they are npm packages. FoxGarden looks for each in the project's
