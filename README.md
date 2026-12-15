@@ -48,6 +48,14 @@ Stylesheets get the same in `@import`, `@use`, `@forward` and `url(...)`,
 relative even without `./`; SCSS's `@use` leaves out `.scss`. Ctrl+Space
 inside such a string lists the folder too. No server is needed.
 
+## Typing HTML
+
+Tags, attributes and attribute values are listed from the first character
+typed, by `vscode-html-language-server`; an accepted attribute goes on to its
+values. Typing `<div>` writes `</div>` after the caret, and `</` completes the
+innermost open tag, or goes past its end tag when that is already there. Those
+two need no server. Void elements (`<br>`) are left alone.
+
 ## Language servers
 
 None is bundled; they are npm packages. FoxGarden looks for each in the project's
@@ -114,4 +122,4 @@ cargo test --workspace
 
 The servers are exercised end to end by `#[ignore]`d tests in `foxgarden`
 (`FOXGARDEN_NODE_MODULES=<a node_modules with the servers> cargo test -p foxgarden
---bin foxgarden -- --ignored typescript_completion css_completion html_completion`).
+--bin foxgarden -- --ignored typescript_completion css_completion html_completion markup_test`).

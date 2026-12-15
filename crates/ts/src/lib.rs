@@ -17,12 +17,13 @@ use std::path::Path;
 
 use fg_extension::{
     BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
-    CommentTokens, InjectionContribution, LanguageContribution, LanguageId, ModulePathSite, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext,
+    CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, ModulePathSite, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
 };
 
 mod jest_report;
 mod junit;
 mod main_guard;
+mod markup;
 mod module_paths;
 mod node_global;
 mod report;
@@ -112,6 +113,14 @@ impl Extension for TsExtension {
 
     fn module_path_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<ModulePathSite> {
         module_paths::site(language_id, tree, source, byte)
+    }
+
+    fn completion_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<CompletionSite> {
+        markup::completion_site(language_id, tree, source, byte)
+    }
+
+    fn closing_tag(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<TagClose> {
+        markup::closing_tag(language_id, tree, source, byte)
     }
 
     fn contributions(&self) -> Contributions {
