@@ -48,6 +48,12 @@ Stylesheets get the same in `@import`, `@use`, `@forward` and `url(...)`,
 relative even without `./`; SCSS's `@use` leaves out `.scss`. Ctrl+Space
 inside such a string lists the folder too. No server is needed.
 
+## Auto-import
+
+Completing a name another file exports writes its `import` too. The name goes in
+at once; the `import` follows when the server answers, and the caret stays where
+you are typing. Needs the TypeScript server, 6 and older or 7.
+
 ## Typing HTML
 
 Tags, attributes and attribute values are listed from the first character
@@ -78,6 +84,9 @@ with (`node_modules/typescript/package.json`):
   project's `tsserver.js` so the types match the version the project uses.
 - With no TypeScript in the project, `typescript-language-server` from `PATH`.
 - A configured path to `tsc` or `tsgo` is started as the native server.
+
+Version 7's server does not send errors by itself; FoxGarden asks it for them, in
+the open files, after each edit.
 
 ## Running a script
 
@@ -122,4 +131,4 @@ cargo test --workspace
 
 The servers are exercised end to end by `#[ignore]`d tests in `foxgarden`
 (`FOXGARDEN_NODE_MODULES=<a node_modules with the servers> cargo test -p foxgarden
---bin foxgarden -- --ignored typescript_completion css_completion html_completion markup_test`).
+--bin foxgarden -- --ignored typescript css_completion html_completion markup_test`).
