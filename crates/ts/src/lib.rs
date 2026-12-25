@@ -104,6 +104,10 @@ impl Extension for TsExtension {
         scripts::tasks(project_root)
     }
 
+    fn task_command(&self, tool_id: &str, project_root: &Path, arguments: &[String]) -> Option<CommandSpec> {
+        (tool_id == NODE_TOOL).then(|| scripts::command(project_root, arguments))
+    }
+
     fn run_command(&self, tool_id: &str, project_root: &Path, run: &RunSpec) -> Option<Result<CommandSpec, String>> {
         (tool_id == NODE_TOOL).then(|| Ok(run::command(project_root, run)))
     }

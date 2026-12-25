@@ -103,3 +103,11 @@ fn a_pnpm_workspaces_members_run_through_pnpm() {
     write(dir.path(), "apps/site/package.json", r#"{"name":"site","scripts":{"build":"astro build"}}"#);
     assert_eq!(labels(&tasks(dir.path())), ["pnpm: site \u{203a} build"]);
 }
+
+#[test]
+fn a_task_is_what_follows_the_package_managers_name() {
+    let dir = project(r#"{"packageManager":"pnpm@9.0.0"}"#);
+    let spec = command(dir.path(), &["run".to_string(), "build".to_string()]);
+    assert_eq!(spec.program, std::path::PathBuf::from(program("pnpm")));
+    assert_eq!((spec.args, spec.cwd), (vec!["run".to_string(), "build".to_string()], dir.path().to_path_buf()));
+}

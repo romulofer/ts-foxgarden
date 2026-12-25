@@ -69,6 +69,12 @@ fn package_tasks(dir: &Path, manager: &str, member: Option<&str>) -> Vec<Project
         .collect()
 }
 
+/// The project's package manager with `arguments`, as written after its name:
+/// `run build`, `install`.
+pub(crate) fn command(project_root: &Path, arguments: &[String]) -> CommandSpec {
+    CommandSpec::new(program(package_manager(project_root)), project_root).args(arguments)
+}
+
 fn package_json(dir: &Path) -> Option<serde_json::Value> {
     serde_json::from_str(&std::fs::read_to_string(dir.join("package.json")).ok()?).ok()
 }
