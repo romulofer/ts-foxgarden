@@ -31,6 +31,20 @@ pub(crate) fn command(project_root: &Path, run: &RunSpec) -> CommandSpec {
     spec
 }
 
+/// Whether `entry_point` is a file that `node` runs as it is, or a test in one,
+/// in a folder of any kind. JSX is only Bun's to run, and a `.d.ts` holds
+/// nothing to.
+pub(crate) fn is_script(project_root: &Path, entry_point: &str) -> bool {
+    let file = entry_point.split(SEPARATOR).next().unwrap_or_default();
+    let extension = Path::new(file).extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let is_declaration = [".d.ts", ".d.mts", ".d.cts"].iter().any(|ending| file.ends_with(ending));
+    match extension {
+        "js" | "mjs" | "cjs" | "ts" | "mts" | "cts" => !is_declaration,
+        "jsx" | "tsx" => scripts::package_manager(project_root) == "bun",
+        _ => false,
+    }
+}
+
 /// What runs a project's tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Runner {

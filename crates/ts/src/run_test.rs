@@ -282,3 +282,16 @@ fn a_members_script_runs_in_the_member_unless_the_run_names_a_directory() {
     let elsewhere = RunSpec { working_dir: Some(PathBuf::from("/elsewhere")), ..run };
     assert_eq!(command(dir.path(), &elsewhere).cwd, PathBuf::from("/elsewhere"));
 }
+
+#[test]
+fn a_file_node_runs_as_it_is_runs_in_any_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    for entry in ["/p/app.js", "/p/app.mts", "/p/a.test.ts::group::reads a.json"] {
+        assert!(is_script(dir.path(), entry), "{entry}");
+    }
+    for entry in ["/p/types.d.ts", "/p/page.html", "/p/App.tsx", "com.example.App", ""] {
+        assert!(!is_script(dir.path(), entry), "{entry}");
+    }
+    std::fs::write(dir.path().join("bun.lock"), "").unwrap();
+    assert!(is_script(dir.path(), "/p/App.tsx"), "Bun runs JSX");
+}

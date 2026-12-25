@@ -115,6 +115,10 @@ impl Extension for TsExtension {
         (tool_id == NODE_TOOL).then(|| scripts::command(project_root, arguments))
     }
 
+    fn run_tool(&self, project_root: &Path, entry_point: &str) -> Option<String> {
+        run::is_script(project_root, entry_point).then(|| NODE_TOOL.to_string())
+    }
+
     fn run_command(&self, tool_id: &str, project_root: &Path, run: &RunSpec) -> Option<Result<CommandSpec, String>> {
         (tool_id == NODE_TOOL).then(|| Ok(run::command(project_root, run)))
     }

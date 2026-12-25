@@ -140,7 +140,9 @@ A project with a `package.json` gets a `node` build tool with no compile step. A
 `if (import.meta.main)` (ES modules, Node 24.2+) runs the file with `node` from
 `PATH`. TypeScript files run too, on Node's own type stripping (on by default
 from 22.18). A project that also has a `pom.xml` or a Gradle build keeps that
-build tool; the first one registered wins.
+build tool; the first one registered wins. Files and tests run in a folder with no
+`package.json` too, and Run ▸ Run File runs a file that has no such guard (JSX only
+in a Bun project).
 
 Each script of the `package.json` is a task in the command palette (`npm: build`,
 `yarn: dev`, `bun: test`), run in the project root with the package manager the
