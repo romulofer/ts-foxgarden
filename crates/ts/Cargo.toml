@@ -26,3 +26,5 @@ quick-xml = "0.39.4"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# Parses what `json` is tested on; the editor has the language from `fg-languages`.
+tree-sitter-json = "0.24.8"

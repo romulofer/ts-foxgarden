@@ -1,6 +1,6 @@
 //! The language servers: `typescript-language-server` for JavaScript and
-//! TypeScript, and the VS Code HTML and CSS servers
-//! (`vscode-langservers-extracted`) for HTML, and CSS and SCSS.
+//! TypeScript, and the VS Code HTML, CSS and JSON servers
+//! (`vscode-langservers-extracted`) for HTML, CSS and SCSS, and JSON (`json`).
 //!
 //! None is bundled; they are npm packages the user installs, in the project
 //! (`npm install --save-dev typescript typescript-language-server`), in
@@ -22,6 +22,7 @@ use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 pub const TYPESCRIPT_SERVER: &str = "typescript-language-server";
 pub const HTML_SERVER: &str = "vscode-html-language-server";
 pub const CSS_SERVER: &str = "vscode-css-language-server";
+pub const JSON_SERVER: &str = "vscode-json-language-server";
 const VSCODE_SERVERS: &str = "vscode-langservers-extracted";
 
 /// The oldest Node each package runs on.
@@ -50,7 +51,7 @@ fn typescript_install() -> ServerInstall {
     }
 }
 
-/// The HTML and the CSS server, which are one package.
+/// The HTML, the CSS and the JSON server, which are one package.
 fn vscode_install(server_id: &str) -> ServerInstall {
     ServerInstall {
         version: "4.10.0".to_string(),
@@ -61,11 +62,16 @@ fn vscode_install(server_id: &str) -> ServerInstall {
         launcher: ["node_modules", VSCODE_SERVERS, "bin", server_id].map(str::to_string).to_vec(),
         github_repo: "hrsh7th/vscode-langservers-extracted".to_string(),
         latest_version_source: LatestVersionSource::Npm(VSCODE_SERVERS.to_string()),
-        note: "Installs the HTML and the CSS server together with npm (96 MB on disk), each package checked \
-               against a pinned checksum. Needs Node.js 18 or newer. A project's own server goes before it."
-            .to_string(),
+        note: format!(
+            "Installs the HTML, the CSS and the JSON server together with npm (96 MB on disk), each package \
+             checked against a pinned checksum. Needs Node.js 18 or newer. A project's own server goes before it.{}",
+            if server_id == JSON_SERVER { SCHEMAS_NOTE } else { "" }
+        ),
     }
 }
+
+const SCHEMAS_NOTE: &str = " It downloads the schemas of package.json, tsconfig.json and the like from \
+                            schemastore.org, and the one a file names in \"$schema\".";
 
 fn server(id: &str, display_name: &str, language_ids: &[&str]) -> LanguageServerContribution {
     LanguageServerContribution {
@@ -88,6 +94,11 @@ pub(crate) fn contributions() -> Vec<LanguageServerContribution> {
         server(HTML_SERVER, "HTML Language Server", &[HTML]),
         server(CSS_SERVER, "CSS Language Server", &[CSS, SCSS]),
     ]
+}
+
+/// Declared by an extension of its own (`json::JsonExtension`).
+pub(crate) fn json_contribution() -> LanguageServerContribution {
+    server(JSON_SERVER, "JSON Language Server", &["json", "jsonc"])
 }
 
 /// Whether the Node here runs server `server_id`.
@@ -143,7 +154,7 @@ pub(crate) fn resolve(server_id: &str, context: &ServerStartContext) -> Option<R
 
 /// `resolve`, with the environment the global folders are searched in.
 fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> Option<ResolvedServerStart> {
-    let owned = contributions().into_iter().find(|server| server.id == server_id)?;
+    let owned = contributions().into_iter().chain([json_contribution()]).find(|server| server.id == server_id)?;
     let root = context.project_root.as_deref();
     let configured = context.configured_binary.trim();
     let is_typescript = server_id == TYPESCRIPT_SERVER;
@@ -183,7 +194,7 @@ fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> O
     Some(ResolvedServerStart {
         binary,
         args,
-        // The HTML and CSS servers format only when they are told to.
+        // VS Code's servers format only when they are told to.
         initialization_options: if is_typescript {
             Some(initialization_options(tsserver.as_deref()))
         } else {

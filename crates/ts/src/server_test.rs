@@ -23,11 +23,12 @@ fn install(root: &Path, relative: &str) -> PathBuf {
 
 #[test]
 fn each_server_serves_its_languages_and_is_started_over_stdio() {
-    let servers = contributions();
+    let servers: Vec<_> = contributions().into_iter().chain([json_contribution()]).collect();
     let by_id = |id: &str| servers.iter().find(|s| s.id == id).unwrap();
     assert_eq!(by_id(TYPESCRIPT_SERVER).language_ids, ["javascript", "typescript", "typescriptreact"]);
     assert_eq!(by_id(HTML_SERVER).language_ids, ["html"]);
     assert_eq!(by_id(CSS_SERVER).language_ids, ["css", "scss"]);
+    assert_eq!(by_id(JSON_SERVER).language_ids, ["json", "jsonc"]);
     for server in &servers {
         assert_eq!(server.binary_name, server.id);
         assert_eq!(server.args, ["--stdio"]);
@@ -72,9 +73,9 @@ fn without_an_install_in_the_project_the_server_is_looked_up_on_the_path() {
 }
 
 #[test]
-fn the_html_and_css_servers_are_told_to_format() {
+fn the_html_css_and_json_servers_are_told_to_format() {
     let dir = tempfile::tempdir().unwrap();
-    for server in [HTML_SERVER, CSS_SERVER] {
+    for server in [HTML_SERVER, CSS_SERVER, JSON_SERVER] {
         let options = resolve(server, &context(dir.path(), "")).unwrap().initialization_options;
         assert_eq!(options.as_deref(), Some(r#"{"provideFormatter":true}"#));
     }

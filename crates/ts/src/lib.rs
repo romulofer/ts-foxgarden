@@ -24,6 +24,7 @@ use fg_extension::{
 mod biome;
 mod eslint;
 mod jest_report;
+mod json;
 mod jsx;
 mod junit;
 mod main_guard;
@@ -44,6 +45,7 @@ mod test_entry;
 mod workspaces;
 mod server;
 
+pub use json::JsonExtension;
 use node_global::NodeEnv;
 
 pub const JAVASCRIPT: &str = "javascript";

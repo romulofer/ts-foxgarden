@@ -27,6 +27,13 @@ Server Protocol uses, because the id is also the `languageId` a server is told a
 document has. In an HTML page, `<script>` is highlighted as JavaScript and
 `<style>` as CSS.
 
+A second extension of this crate, `json`, brings `vscode-json-language-server` for JSON,
+whose language is one of FoxGarden's common file types. The server completes, checks and
+explains a file by its schema: the one it names in `$schema`, or that of `package.json`,
+`tsconfig*.json`, `jsconfig*.json`, `.eslintrc.json`, Babel's and Prettier's. It downloads
+schemas itself, those of the names above from schemastore.org. A project without the
+server is not told that it is missing.
+
 ## Semicolons on save
 
 Settings ▸ *Add Missing Semicolons on Save (JavaScript/TypeScript)*, off by
@@ -111,14 +118,14 @@ The type arguments of `useState<Order>()` are not taken for a tag.
 
 None is bundled; they are npm packages. Settings ▸ Language Servers… installs each
 with `npm ci` from a lock file of this extension (`crates/ts/src/servers`), which
-pins every package by hash; the HTML and the CSS server come together.
+pins every package by hash; the HTML, the CSS and the JSON server come together.
 FoxGarden takes the one in the project's `node_modules/.bin`, else the installed
 one, else one on `PATH`; a path set in that dialog wins over all. In a project:
 
 ```sh
 npm install --save-dev typescript typescript-language-server   # JavaScript and TypeScript up to 6
 npm install --save-dev typescript                              # TypeScript 7
-npm install --save-dev vscode-langservers-extracted            # HTML and CSS
+npm install --save-dev vscode-langservers-extracted            # HTML, CSS and JSON
 ```
 
 The JavaScript/TypeScript server follows the TypeScript the project is built
