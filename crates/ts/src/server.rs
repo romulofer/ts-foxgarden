@@ -129,7 +129,7 @@ fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> O
         args,
         // The HTML and CSS servers format only when they are told to.
         initialization_options: if is_typescript {
-            tsserver.as_deref().map(initialization_options)
+            Some(initialization_options(tsserver.as_deref()))
         } else {
             Some(serde_json::json!({ "provideFormatter": true }).to_string())
         },
@@ -139,8 +139,16 @@ fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> O
     })
 }
 
-fn initialization_options(lib: &Path) -> String {
-    serde_json::json!({ "tsserver": { "path": lib.join("tsserver.js").display().to_string() } }).to_string()
+/// What `typescript-language-server` is told: the project's TypeScript, when it
+/// has one, and to name an attribute of JSX plainly. As a snippet
+/// (`title="$1"`) the server leaves it out altogether for a client that does
+/// not take snippets.
+fn initialization_options(lib: Option<&Path>) -> String {
+    let mut options = serde_json::json!({ "preferences": { "includeCompletionsWithSnippetText": false } });
+    if let Some(lib) = lib {
+        options["tsserver"] = serde_json::json!({ "path": lib.join("tsserver.js").display().to_string() });
+    }
+    options.to_string()
 }
 
 #[cfg(test)]

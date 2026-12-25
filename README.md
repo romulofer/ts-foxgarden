@@ -92,6 +92,14 @@ values. Typing `<div>` writes `</div>` after the caret, and `</` completes the
 innermost open tag, or goes past its end tag when that is already there. Those
 two need no server. Void elements (`<br>`) are left alone.
 
+## Typing JSX
+
+The same goes for `.js`, `.jsx` and `.tsx`, fragments (`<>`) and components
+(`<Menu.Item>`) included, with the TypeScript server: the tags from the first
+letter, the attributes a component or an element takes, and the values the
+server knows. In a `className` the file's own names are listed, dashes included.
+The type arguments of `useState<Order>()` are not taken for a tag.
+
 ## Language servers
 
 None is bundled; they are npm packages. FoxGarden looks for each in the project's

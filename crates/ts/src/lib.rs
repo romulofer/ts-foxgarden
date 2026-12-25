@@ -23,6 +23,7 @@ use fg_extension::{
 mod biome;
 mod eslint;
 mod jest_report;
+mod jsx;
 mod junit;
 mod main_guard;
 mod markup;

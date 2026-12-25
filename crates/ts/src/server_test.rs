@@ -113,6 +113,16 @@ fn only_the_typescript_server_is_told_about_the_projects_typescript() {
     assert!(!options.contains("tsserver"), "{options}");
 }
 
+/// Without it the server leaves out a JSX attribute it would write as
+/// `title="$1"`, since the editor takes no snippets.
+#[test]
+fn the_typescript_server_is_told_to_name_attributes_plainly() {
+    let dir = tempfile::tempdir().unwrap();
+    let options = resolve(TYPESCRIPT_SERVER, &context(dir.path(), "")).unwrap().initialization_options.unwrap();
+    let options: serde_json::Value = serde_json::from_str(&options).unwrap();
+    assert_eq!(options["preferences"]["includeCompletionsWithSnippetText"], false);
+}
+
 #[test]
 fn another_extensions_server_is_not_ours_to_start() {
     let dir = tempfile::tempdir().unwrap();
