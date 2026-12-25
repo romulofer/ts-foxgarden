@@ -5,9 +5,12 @@
 //! points to; this only says where the string is and how its paths are
 //! spelled.
 
-use fg_extension::ModulePathSite;
+use std::path::Path;
+
+use fg_extension::{ModulePathSite, ModulePathTargets};
 use tree_sitter::{Node, Tree};
 
+use crate::{module_aliases, packages};
 use crate::{CSS, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 
 /// Script extensions an import leaves out unless the file already spells
@@ -67,6 +70,17 @@ pub(crate) fn site(language_id: &str, tree: &Tree, source: &str, byte: usize) ->
         implied_extensions: implied.iter().map(|e| e.to_string()).collect(),
         bare_names_are_packages: false,
     })
+}
+
+/// What a path in a script that is not relative to it may go on with after
+/// `typed`: what the project's configuration has a name for, then its packages.
+pub(crate) fn targets(language_id: &str, file: &Path, typed: &str) -> ModulePathTargets {
+    let mut targets = ModulePathTargets::default();
+    if [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id) {
+        module_aliases::add_targets(file, typed, &mut targets);
+        packages::add_targets(file, typed, &mut targets);
+    }
+    targets
 }
 
 /// The text between a string's quotes, `None` for a string the parser closed

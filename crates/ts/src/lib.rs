@@ -17,7 +17,7 @@ use std::path::Path;
 
 use fg_extension::{
     BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
-    CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, LintFinding, Linter, ModulePathSite, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
+    CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, LintFinding, Linter, ModulePathSite, ModulePathTargets, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
 };
 
 mod biome;
@@ -26,8 +26,10 @@ mod jest_report;
 mod junit;
 mod main_guard;
 mod markup;
+mod module_aliases;
 mod module_paths;
 mod node_global;
+mod packages;
 mod prettier;
 mod report;
 mod rerun;
@@ -141,6 +143,10 @@ impl Extension for TsExtension {
 
     fn module_path_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<ModulePathSite> {
         module_paths::site(language_id, tree, source, byte)
+    }
+
+    fn module_path_targets(&self, language_id: &str, file: &Path, typed: &str) -> ModulePathTargets {
+        module_paths::targets(language_id, file, typed)
     }
 
     fn completion_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<CompletionSite> {
