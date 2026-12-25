@@ -45,7 +45,7 @@ pub(crate) fn contributions() -> Vec<LanguageServerContribution> {
 
 /// A program installed into the project (`node_modules/.bin/<name>`, with the
 /// `.cmd` shim npm writes on Windows).
-fn project_program(project_root: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn project_program(project_root: &Path, name: &str) -> Option<PathBuf> {
     let bin = project_root.join("node_modules").join(".bin");
     [name.to_string(), format!("{name}.cmd")].into_iter().map(|file| bin.join(file)).find(|candidate| candidate.is_file())
 }
@@ -116,7 +116,12 @@ fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> O
     Some(ResolvedServerStart {
         binary,
         args,
-        initialization_options: tsserver.as_deref().map(initialization_options),
+        // The HTML and CSS servers format only when they are told to.
+        initialization_options: if is_typescript {
+            tsserver.as_deref().map(initialization_options)
+        } else {
+            Some(serde_json::json!({ "provideFormatter": true }).to_string())
+        },
         // A session started before the project installed its TypeScript is
         // replaced by one that uses it.
         restart_key: tsserver.map(|lib| lib.display().to_string()).unwrap_or_default(),

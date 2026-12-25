@@ -26,6 +26,7 @@ mod main_guard;
 mod markup;
 mod module_paths;
 mod node_global;
+mod prettier;
 mod report;
 mod rerun;
 mod run;
@@ -118,6 +119,10 @@ impl Extension for TsExtension {
         } else {
             Vec::new()
         }
+    }
+
+    fn formatter(&self, language_id: &str, project_root: &Path, file: &Path) -> Option<Result<CommandSpec, String>> {
+        prettier::formatter(language_id, project_root, file)
     }
 
     fn module_path_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<ModulePathSite> {

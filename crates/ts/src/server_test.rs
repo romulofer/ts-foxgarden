@@ -70,7 +70,15 @@ fn without_an_install_in_the_project_the_server_is_looked_up_on_the_path() {
     let started = resolve(CSS_SERVER, &context(dir.path(), "")).unwrap();
     assert_eq!(started.binary, PathBuf::from("vscode-css-language-server"));
     assert_eq!(started.args, ["--stdio"]);
-    assert_eq!(started.initialization_options, None);
+}
+
+#[test]
+fn the_html_and_css_servers_are_told_to_format() {
+    let dir = tempfile::tempdir().unwrap();
+    for server in [HTML_SERVER, CSS_SERVER] {
+        let options = resolve(server, &context(dir.path(), "")).unwrap().initialization_options;
+        assert_eq!(options.as_deref(), Some(r#"{"provideFormatter":true}"#));
+    }
 }
 
 #[test]
@@ -101,7 +109,8 @@ fn the_typescript_server_is_pointed_at_the_projects_own_typescript() {
 fn only_the_typescript_server_is_told_about_the_projects_typescript() {
     let dir = tempfile::tempdir().unwrap();
     install(dir.path(), "node_modules/typescript/lib/tsserver.js");
-    assert_eq!(resolve(HTML_SERVER, &context(dir.path(), "")).unwrap().initialization_options, None);
+    let options = resolve(HTML_SERVER, &context(dir.path(), "")).unwrap().initialization_options.unwrap();
+    assert!(!options.contains("tsserver"), "{options}");
 }
 
 #[test]

@@ -36,6 +36,16 @@ statement, type alias, overload signature and class field, and after an
 interface or object-type member that ends its line. It reads the syntax tree, so
 no server is needed; a statement with a syntax error inside is left alone.
 
+## Formatting
+
+Tools ▸ *Format Document* (`Ctrl+Shift+I`) and Settings ▸ *Format on Save* run the
+project's own Prettier, by its configuration, on JavaScript, TypeScript, TSX, HTML,
+CSS, SCSS, JSON and YAML files, and on Svelte files where `prettier-plugin-svelte` is
+installed and named in that configuration. A project uses Prettier when a
+`package.json` between the file and the project's folder names it, or a `.prettierrc*`
+or `prettier.config.*` is there. If it is not in `node_modules` then, FoxGarden says so
+rather than format in another style. In any other project the language server formats.
+
 ## Import paths
 
 Typing `/` inside an import's path (`import { Task } from '../'`, `export ... from`,
@@ -127,7 +137,7 @@ FOXGARDEN_TEST_RUNNERS=<dir> cargo test real_runner -- --ignored
 
 ## Not here yet
 
-An installer for the servers, ESLint and Prettier, the JSON and Markdown servers
+An installer for the servers, ESLint, Biome, the JSON and Markdown servers
 from `vscode-langservers-extracted`, and CSS and JavaScript embedded in JSX or template
 strings.
 
