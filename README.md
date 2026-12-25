@@ -46,6 +46,12 @@ installed and named in that configuration. A project uses Prettier when a
 or `prettier.config.*` is there. If it is not in `node_modules` then, FoxGarden says so
 rather than format in another style. In any other project the language server formats.
 
+A project with a `biome.json` or `biome.jsonc` (or either with a dot in front) is formatted
+by its own Biome instead: JavaScript, TypeScript, TSX, CSS and JSON, with Biome 2.6 SCSS
+and YAML too, and HTML and Svelte where the configuration turns `html.formatter` on. What
+Biome does not format, or is told not to (`"formatter": { "enabled": false }`), is left to
+Prettier or the language server.
+
 ## Linting
 
 With Settings ▸ *Show Problems of the Project's Linter* on, the project's own ESLint
@@ -53,6 +59,12 @@ checks each JavaScript, TypeScript, TSX and Svelte file when it is opened and ea
 it is saved. `Alt+Enter` offers its fixes and suggestions. It needs a configuration
 (`eslint.config.*`, `.eslintrc*` or `eslintConfig` in `package.json`) and ESLint in
 `node_modules`. Syntax errors are left to the editor and the language server.
+
+Biome (2.3 or newer) checks the files of a project set up for it, unless its `linter` is
+turned off; a project with both gets the problems of both. Biome reads the file on the
+disk, so after a fix the file is checked again once it is saved. Its fixes are offered from
+Biome 2.5 on, one at a time: it does not say which are safe. In Svelte and HTML files it
+only marks.
 
 ## Import paths
 
@@ -145,7 +157,7 @@ FOXGARDEN_TEST_RUNNERS=<dir> cargo test real_runner -- --ignored
 
 ## Not here yet
 
-An installer for the servers, Biome, the JSON and Markdown servers
+An installer for the servers, the JSON and Markdown servers
 from `vscode-langservers-extracted`, and CSS and JavaScript embedded in JSX or template
 strings.
 

@@ -20,6 +20,7 @@ use fg_extension::{
     CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, LintFinding, Linter, ModulePathSite, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
 };
 
+mod biome;
 mod eslint;
 mod jest_report;
 mod junit;
@@ -123,15 +124,19 @@ impl Extension for TsExtension {
     }
 
     fn formatter(&self, language_id: &str, project_root: &Path, file: &Path) -> Option<Result<CommandSpec, String>> {
-        prettier::formatter(language_id, project_root, file)
+        biome::formatter(language_id, project_root, file).or_else(|| prettier::formatter(language_id, project_root, file))
     }
 
-    fn linter(&self, language_id: &str, project_root: &Path, file: &Path) -> Option<Linter> {
-        eslint::linter(language_id, project_root, file)
+    fn linters(&self, language_id: &str, project_root: &Path, file: &Path) -> Vec<Linter> {
+        let linters = [biome::linter(language_id, project_root, file), eslint::linter(language_id, project_root, file)];
+        linters.into_iter().flatten().collect()
     }
 
-    fn lint_findings(&self, _linter: &Linter, source: &str, stdout: &str, stderr: &str) -> Result<Vec<LintFinding>, String> {
-        eslint::findings(source, stdout, stderr)
+    fn lint_findings(&self, linter: &Linter, source: &str, stdout: &str, stderr: &str) -> Result<Vec<LintFinding>, String> {
+        match linter.name.as_str() {
+            biome::NAME => biome::findings(linter, source, stdout, stderr),
+            _ => eslint::findings(source, stdout, stderr),
+        }
     }
 
     fn module_path_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<ModulePathSite> {

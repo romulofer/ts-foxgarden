@@ -33,7 +33,7 @@ fn linter_in(language_id: &str, project_root: &Path, file: &Path, env: &NodeEnv)
     let command = CommandSpec::new(program, folder)
         .args(["--format", "json", "--stdin", "--stdin-filename"])
         .arg(file.display().to_string());
-    Some(Linter { name: "ESLint".to_string(), command: with_node(command, env) })
+    Some(Linter { name: "ESLint".to_string(), command: with_node(command, env), reads_saved_file: false })
 }
 
 /// The folder ESLint has to run in to find its configuration, which `file` has
