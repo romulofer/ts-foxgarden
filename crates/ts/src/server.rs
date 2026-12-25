@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fg_extension::{LanguageServerContribution, ResolvedServerStart, ServerStartContext};
+use fg_extension::{CommandSpec, LanguageServerContribution, ResolvedServerStart, ServerStartContext};
 
 use crate::node_global::{self, NodeEnv};
 use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
@@ -48,6 +48,17 @@ pub(crate) fn contributions() -> Vec<LanguageServerContribution> {
 pub(crate) fn project_program(project_root: &Path, name: &str) -> Option<PathBuf> {
     let bin = project_root.join("node_modules").join(".bin");
     [name.to_string(), format!("{name}.cmd")].into_iter().map(|file| bin.join(file)).find(|candidate| candidate.is_file())
+}
+
+/// `command` with a `node` to run on, where the `PATH` has none.
+pub(crate) fn with_node(command: CommandSpec, env: &NodeEnv) -> CommandSpec {
+    let Some(node) = node_global::find("node", env) else { return command };
+    let own = node.binary.parent().map(Path::to_path_buf);
+    let inherited = env.path.iter().flat_map(std::env::split_paths);
+    match std::env::join_paths(own.into_iter().chain(inherited)) {
+        Ok(path) => command.env("PATH", path.to_string_lossy()),
+        Err(_) => command,
+    }
 }
 
 /// The major version of the TypeScript the project has installed, from its

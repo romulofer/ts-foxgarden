@@ -46,6 +46,14 @@ installed and named in that configuration. A project uses Prettier when a
 or `prettier.config.*` is there. If it is not in `node_modules` then, FoxGarden says so
 rather than format in another style. In any other project the language server formats.
 
+## Linting
+
+With Settings ▸ *Show Problems of the Project's Linter* on, the project's own ESLint
+checks each JavaScript, TypeScript, TSX and Svelte file when it is opened and each time
+it is saved. `Alt+Enter` offers its fixes and suggestions. It needs a configuration
+(`eslint.config.*`, `.eslintrc*` or `eslintConfig` in `package.json`) and ESLint in
+`node_modules`. Syntax errors are left to the editor and the language server.
+
 ## Import paths
 
 Typing `/` inside an import's path (`import { Task } from '../'`, `export ... from`,
@@ -137,7 +145,7 @@ FOXGARDEN_TEST_RUNNERS=<dir> cargo test real_runner -- --ignored
 
 ## Not here yet
 
-An installer for the servers, ESLint, Biome, the JSON and Markdown servers
+An installer for the servers, Biome, the JSON and Markdown servers
 from `vscode-langservers-extracted`, and CSS and JavaScript embedded in JSX or template
 strings.
 

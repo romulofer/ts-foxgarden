@@ -5,8 +5,8 @@ use std::path::Path;
 
 use fg_extension::CommandSpec;
 
-use crate::node_global::{self, NodeEnv};
-use crate::server::project_program;
+use crate::node_global::NodeEnv;
+use crate::server::{project_program, with_node};
 use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 
 /// The languages Prettier formats, those of other extensions among them.
@@ -40,17 +40,6 @@ fn formatter_in(language_id: &str, project_root: &Path, file: &Path, env: &NodeE
     // `.prettierignore` is read from the folder Prettier runs in.
     let command = CommandSpec::new(program, *folder).arg("--stdin-filepath").arg(file.display().to_string());
     Some(Ok(with_node(command, env)))
-}
-
-/// `command` with a `node` to run on, where the `PATH` has none.
-fn with_node(command: CommandSpec, env: &NodeEnv) -> CommandSpec {
-    let Some(node) = node_global::find("node", env) else { return command };
-    let own = node.binary.parent().map(Path::to_path_buf);
-    let inherited = env.path.iter().flat_map(std::env::split_paths);
-    match std::env::join_paths(own.into_iter().chain(inherited)) {
-        Ok(path) => command.env("PATH", path.to_string_lossy()),
-        Err(_) => command,
-    }
 }
 
 /// Whether `folder` holds a configuration of Prettier's, or a package that

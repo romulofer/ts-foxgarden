@@ -17,9 +17,10 @@ use std::path::Path;
 
 use fg_extension::{
     BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
-    CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, ModulePathSite, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
+    CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, LintFinding, Linter, ModulePathSite, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
 };
 
+mod eslint;
 mod jest_report;
 mod junit;
 mod main_guard;
@@ -123,6 +124,14 @@ impl Extension for TsExtension {
 
     fn formatter(&self, language_id: &str, project_root: &Path, file: &Path) -> Option<Result<CommandSpec, String>> {
         prettier::formatter(language_id, project_root, file)
+    }
+
+    fn linter(&self, language_id: &str, project_root: &Path, file: &Path) -> Option<Linter> {
+        eslint::linter(language_id, project_root, file)
+    }
+
+    fn lint_findings(&self, _linter: &Linter, source: &str, stdout: &str, stderr: &str) -> Result<Vec<LintFinding>, String> {
+        eslint::findings(source, stdout, stderr)
     }
 
     fn module_path_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<ModulePathSite> {
