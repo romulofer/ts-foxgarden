@@ -152,10 +152,17 @@ pub(crate) fn resolve(server_id: &str, context: &ServerStartContext) -> Option<R
     resolve_in(server_id, context, &NodeEnv::current())
 }
 
+/// Where the project's packages are: in the folder the server is started on, if
+/// it has any, else in the project's.
+fn modules_root(context: &ServerStartContext) -> Option<&Path> {
+    let own = context.server_root.as_deref().filter(|root| root.join("node_modules").is_dir());
+    own.or(context.project_root.as_deref())
+}
+
 /// `resolve`, with the environment the global folders are searched in.
 fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> Option<ResolvedServerStart> {
     let owned = contributions().into_iter().chain([json_contribution()]).find(|server| server.id == server_id)?;
-    let root = context.project_root.as_deref();
+    let root = modules_root(context);
     let configured = context.configured_binary.trim();
     let is_typescript = server_id == TYPESCRIPT_SERVER;
 

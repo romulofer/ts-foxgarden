@@ -235,3 +235,24 @@ fn the_html_and_css_servers_are_installed_together_and_apart_from_typescripts() 
     assert_eq!(folder(HTML_SERVER), folder(CSS_SERVER));
     assert_ne!(folder(HTML_SERVER), folder(TYPESCRIPT_SERVER));
 }
+
+#[test]
+fn a_module_with_packages_of_its_own_is_served_from_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let web = dir.path().join("web");
+    let program = |root: &Path| {
+        let file = root.join("node_modules").join(".bin").join(if cfg!(windows) { "typescript-language-server.cmd" } else { "typescript-language-server" });
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "").unwrap();
+        file
+    };
+    let of_project = program(dir.path());
+    let started = |web: &Path| {
+        let context = ServerStartContext { server_root: Some(web.to_path_buf()), ..context(dir.path(), "") };
+        resolve(TYPESCRIPT_SERVER, &context).unwrap().binary
+    };
+    std::fs::create_dir_all(&web).unwrap();
+    assert_eq!(started(&web), of_project);
+    let own = program(&web);
+    assert_eq!(started(&web), own);
+}
