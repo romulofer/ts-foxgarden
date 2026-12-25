@@ -3,13 +3,15 @@
 //! One `<testcase classname="" name="">` per test, with a nested `<failure>`
 //! (a failed assertion), `<error>` (an exception outside the assertions) or
 //! `<skipped>` marking anything that is not a plain pass. The runners nest
-//! `<testsuite>`s for their groups, which does not matter here: a case is
-//! named by what it carries. A failure's message is its attribute; its text is
-//! the stack.
+//! `<testsuite>`s for their groups, but only Node and Bun leave a case's groups
+//! to them alone (see [`Suites`]): Vitest and Playwright write them into its
+//! name. A failure's message is its attribute; its text is the stack.
 
 use fg_extension::{TestCase, TestOutcome};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
+
+use crate::jest_report::GROUP_SEPARATOR;
 
 /// Parses one report. Pure.
 pub(crate) fn parse(xml: &str) -> Result<Vec<TestCase>, String> {
@@ -18,11 +20,17 @@ pub(crate) fn parse(xml: &str) -> Result<Vec<TestCase>, String> {
     let mut pending: Option<TestCase> = None;
     let mut reading_detail = false;
     let mut trace = String::new();
+    let mut suites = Suites::default();
     loop {
         match reader.read_event().map_err(|e| e.to_string())? {
             Event::Eof => break,
-            Event::Empty(e) if e.local_name().as_ref() == b"testcase" => cases.push(open_case(&e)),
-            Event::Start(e) if e.local_name().as_ref() == b"testcase" => pending = Some(open_case(&e)),
+            Event::Empty(e) if e.local_name().as_ref() == b"testcase" => cases.push(suites.name(open_case(&e))),
+            Event::Start(e) if e.local_name().as_ref() == b"testcase" => pending = Some(suites.name(open_case(&e))),
+            Event::Start(e) if e.local_name().as_ref() == b"testsuites" => suites.writer = Writer::of(&e),
+            Event::Start(e) if e.local_name().as_ref() == b"testsuite" => suites.open.push(attribute(&e, b"name").unwrap_or_default()),
+            Event::End(e) if e.local_name().as_ref() == b"testsuite" => {
+                suites.open.pop();
+            }
             Event::Start(e) if pending.is_some() => reading_detail = mark(pending.as_mut(), &e),
             Event::Empty(e) if pending.is_some() => {
                 mark(pending.as_mut(), &e);
@@ -56,6 +64,51 @@ pub(crate) fn parse(xml: &str) -> Result<Vec<TestCase>, String> {
         }
     }
     Ok(cases)
+}
+
+/// Which runner wrote a report, as far as reading it goes.
+#[derive(Default, PartialEq)]
+enum Writer {
+    /// Node: every suite is a group, and a case's `classname` is the innermost
+    /// one (always `test` before Node 24, and outside of any group).
+    Node,
+    /// Bun: the outermost suite is the file, and a case's `classname` lists the
+    /// groups from the innermost out.
+    Bun,
+    #[default]
+    Other,
+}
+
+impl Writer {
+    /// By what it calls the whole report; Node alone gives that no name.
+    fn of(testsuites: &BytesStart) -> Self {
+        match attribute(testsuites, b"name").as_deref() {
+            None => Writer::Node,
+            Some("bun test") => Writer::Bun,
+            Some(_) => Writer::Other,
+        }
+    }
+}
+
+/// The suites around the case being read, outermost first.
+#[derive(Default)]
+struct Suites {
+    writer: Writer,
+    open: Vec<String>,
+}
+
+impl Suites {
+    /// `case` with the names of its groups, the outermost first, as its
+    /// `classname`, where the report tells them by its suites alone.
+    fn name(&self, mut case: TestCase) -> TestCase {
+        let groups = match self.writer {
+            Writer::Node => &self.open[..],
+            Writer::Bun => self.open.get(1..).unwrap_or_default(),
+            Writer::Other => return case,
+        };
+        case.classname = groups.join(GROUP_SEPARATOR);
+        case
+    }
 }
 
 /// Records the outcome `element` (`<failure>`, `<error>`, `<skipped>`) gives

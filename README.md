@@ -115,7 +115,15 @@ output goes to the build panel, and the run ends with a pass/fail summary of the
 report the runner is asked to write beside its console output (JUnit XML from
 Vitest, Node and Bun; Jest's `--json`), in the system's temporary directory. A
 failed test's row jumps to the first frame of its stack inside the project, not
-in `node_modules`.
+in `node_modules`. "Rerun Failed Tests" runs those of the file again by their
+names; `node --test` goes by a test's own name too, so a test of the same name
+in another group runs with it, and a test inside another (`t.test`) is run by
+the outer one.
+
+```sh
+# Against real runners: one folder for each of vitest, jest and playwright, with its node_modules
+FOXGARDEN_TEST_RUNNERS=<dir> cargo test real_runner -- --ignored
+```
 
 ## Not here yet
 

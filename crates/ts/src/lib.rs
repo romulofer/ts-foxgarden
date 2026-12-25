@@ -27,6 +27,7 @@ mod markup;
 mod module_paths;
 mod node_global;
 mod report;
+mod rerun;
 mod run;
 mod scripts;
 mod semicolons;
@@ -93,6 +94,10 @@ impl Extension for TsExtension {
 
     fn test_failure_location(&self, tool_id: &str, project_root: &Path, case: &TestCase) -> Option<TestFailureLocation> {
         (tool_id == NODE_TOOL).then(|| report::failure_location(project_root, case)).flatten()
+    }
+
+    fn failed_tests_filter(&self, tool_id: &str, project_root: &Path, failed: &[&TestCase], ran: Option<&str>) -> Option<String> {
+        (tool_id == NODE_TOOL).then(|| rerun::failed_filter(project_root, failed, ran?)).flatten()
     }
 
     fn project_tasks(&self, project_root: &Path) -> Vec<ProjectTask> {

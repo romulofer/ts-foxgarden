@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use fg_extension::{CommandSpec, RunSpec};
 
 use crate::report::{remove_reports, report_path};
+use crate::rerun;
 use crate::scripts;
 use crate::test_entry::SEPARATOR;
 
@@ -94,12 +95,13 @@ const PLAYWRIGHT: &str = "@playwright/test";
 
 /// The process that runs the tests `filter` names: `<file>` alone for the
 /// whole file, or `<file>::<group>::<test>` for a group or one test, the entry
-/// point of a test marker. It also writes the run's report (see `report`),
+/// point of a test marker; or what [`rerun::failed_filter`] gives, a file and a
+/// regular expression for the names of its tests. It also writes the run's report (see `report`),
 /// which a report left by an earlier run, by this runner or another, does not
 /// outlive. It runs in the file's package ([`package_dir`]), so a workspace
 /// member's tests run with that member's runner and configuration.
 pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
-    let file = filter.split(SEPARATOR).next().unwrap_or_default();
+    let file = rerun::file_of(filter);
     let package = package_dir(project_root, Path::new(file));
     let runner = runner(project_root, &package, Path::new(file));
     remove_reports(project_root);
@@ -108,9 +110,21 @@ pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
 
 fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner, report: &Path) -> CommandSpec {
     let report = report.display().to_string();
-    let mut parts = filter.split(SEPARATOR);
-    let file = parts.next().unwrap_or_default().to_string();
-    let names: Vec<&str> = parts.collect();
+    let file = rerun::file_of(filter).to_string();
+    let names: Vec<&str> = filter.split(SEPARATOR).skip(1).collect();
+    // What the names of the tests to run have to match, each runner's own way.
+    let pattern = match (rerun::pattern_of(filter), names.last()) {
+        (Some(pattern), _) => Some(pattern.to_string()),
+        (None, None) => None,
+        (None, Some(name)) => Some(match runner {
+            // These match it against the names of the groups and the test, joined by spaces.
+            Runner::Vitest | Runner::Jest | Runner::Bun => name_pattern(&names.join(" ")),
+            // Matched against the project, file, groups and test names, joined by spaces.
+            Runner::Playwright => escape_regex(&names.join(" ")),
+            // `node --test` matches a name against the test's own, and runs a group's tests when the group matches.
+            Runner::Node => escape_regex(name),
+        }),
+    };
     let cwd = package.to_path_buf();
     match runner {
         Runner::Vitest | Runner::Jest => {
@@ -120,9 +134,8 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
                 spec = spec.arg("run");
             }
             spec = spec.arg(file);
-            if !names.is_empty() {
-                // Both match the pattern against the names of the groups and the test, joined by spaces.
-                spec = spec.args(["-t".to_string(), name_pattern(&names.join(" "))]);
+            if let Some(pattern) = pattern {
+                spec = spec.args(["-t".to_string(), pattern]);
             }
             // The console keeps its own reporter; the report is written beside it.
             if runner == Runner::Vitest {
@@ -133,8 +146,8 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
         }
         Runner::Bun => {
             let mut spec = CommandSpec::new(scripts::program("bun"), cwd).args(["test"]).arg(file);
-            if !names.is_empty() {
-                spec = spec.args(["-t".to_string(), name_pattern(&names.join(" "))]);
+            if let Some(pattern) = pattern {
+                spec = spec.args(["-t".to_string(), pattern]);
             }
             spec.args(["--reporter=junit".to_string(), format!("--reporter-outfile={report}")])
         }
@@ -142,17 +155,15 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
             // A file argument is a regular expression over the test files' paths.
             let relative = Path::new(&file).strip_prefix(package).map(|path| path.display().to_string()).unwrap_or(file);
             let mut spec = local_binary(project_root, package, "playwright").arg("test").arg(escape_regex(&relative));
-            if !names.is_empty() {
-                // Matched against the project, file, groups and test names, joined by spaces.
-                spec = spec.args(["-g".to_string(), escape_regex(&names.join(" "))]);
+            if let Some(pattern) = pattern {
+                spec = spec.args(["-g".to_string(), pattern]);
             }
             spec.arg("--reporter=list,junit").env("PLAYWRIGHT_JUNIT_OUTPUT_FILE", report)
         }
         Runner::Node => {
             let mut spec = CommandSpec::new(if cfg!(windows) { "node.exe" } else { "node" }, cwd).arg("--test");
-            // `node --test` matches a name against the test's own, and runs a group's tests when the group matches.
-            if let Some(name) = names.last() {
-                spec = spec.arg(format!("--test-name-pattern={}", escape_regex(name)));
+            if let Some(pattern) = pattern {
+                spec = spec.arg(format!("--test-name-pattern={pattern}"));
             }
             spec.args([
                 "--test-reporter=spec".to_string(),
@@ -201,10 +212,14 @@ fn name_pattern(name: &str) -> String {
                 rest = &rest[len..];
             }
             None => {
-                // `%%` is a literal `%`.
-                let len = if rest.starts_with("%%") { 2 } else { ch.len_utf8() };
-                out.push_str(&escape_regex(&ch.to_string()));
-                rest = &rest[len..];
+                // `%%` is a literal `%` in a table's name, and itself in a plain one.
+                if let Some(after) = rest.strip_prefix("%%") {
+                    out.push_str("%%?");
+                    rest = after;
+                } else {
+                    out.push_str(&escape_regex(&ch.to_string()));
+                    rest = &rest[ch.len_utf8()..];
+                }
             }
         }
     }
@@ -212,7 +227,7 @@ fn name_pattern(name: &str) -> String {
 }
 
 /// `text` as a regular expression that matches exactly itself.
-fn escape_regex(text: &str) -> String {
+pub(crate) fn escape_regex(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         if "\\.^$*+?()[]{}|/".contains(ch) {

@@ -116,7 +116,7 @@ fn vitest_wins_over_a_bun_lockfile() {
 fn a_tables_placeholders_match_any_rows_name() {
     assert_eq!(name_pattern("adds %i to %s (%#)"), "adds .* to .* \\(.*\\)");
     assert_eq!(name_pattern("$a plus $row.b is $expected."), ".* plus .* is .*\\.");
-    assert_eq!(name_pattern("100%% of $5 at $"), "100% of \\$5 at \\$");
+    assert_eq!(name_pattern("100%% of $5 at $"), "100%%? of \\$5 at \\$");
 }
 
 #[test]

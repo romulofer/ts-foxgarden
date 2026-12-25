@@ -8,6 +8,11 @@
 use fg_extension::{TestCase, TestOutcome};
 use serde_json::Value;
 
+/// The name of the case that stands for a file that could not run at all.
+pub(crate) const FILE_FAILED: &str = "(the file could not run)";
+/// What joins the names of the groups in a case's `classname`.
+pub(crate) const GROUP_SEPARATOR: &str = " > ";
+
 /// Parses one report. Pure.
 pub(crate) fn parse(json: &str) -> Result<Vec<TestCase>, String> {
     let report: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -20,7 +25,7 @@ pub(crate) fn parse(json: &str) -> Result<Vec<TestCase>, String> {
             let message = file.get("message").and_then(Value::as_str).unwrap_or_default();
             cases.push(TestCase {
                 classname: file_name(name),
-                name: "(the file could not run)".to_string(),
+                name: FILE_FAILED.to_string(),
                 outcome: TestOutcome::Errored,
                 detail: Some(strip_ansi(message)),
             });
@@ -43,14 +48,14 @@ fn case(file: &str, test: &Value) -> TestCase {
         strip_ansi(&messages.join("\n"))
     });
     TestCase {
-        classname: if groups.is_empty() { file_name(file) } else { groups.join(" > ") },
+        classname: if groups.is_empty() { file_name(file) } else { groups.join(GROUP_SEPARATOR) },
         name: test.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
         outcome,
         detail,
     }
 }
 
-fn file_name(path: &str) -> String {
+pub(crate) fn file_name(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
 }
 

@@ -44,12 +44,13 @@ fn a_failure_keeps_its_message_and_its_stack_with_entities_resolved() {
 /// What `bun test --reporter=junit` writes: the stack in one line, with `&#10;` for each break.
 #[test]
 fn bun_nests_suites_and_escapes_line_breaks_as_character_references() {
-    let xml = r#"<testsuites name="bun test"><testsuite name="b.test.js"><testsuite name="Calc">
-      <testcase name="bad" classname="Calc" file="b.test.js" line="2">
+    let xml = r#"<testsuites name="bun test"><testsuite name="b.test.js"><testsuite name="Calc"><testsuite name="deep">
+      <testcase name="bad" classname="deep &gt; Calc" file="b.test.js" line="2">
         <failure type="AssertionError" message="expected&#10;2">AssertionError: expected&#10;2&#10;      at b.test.js:2:102&#10;</failure>
-      </testcase></testsuite></testsuite></testsuites>"#;
+      </testcase></testsuite></testsuite></testsuite></testsuites>"#;
     let cases = parse(xml).unwrap();
     assert_eq!(cases.len(), 1);
+    assert_eq!(cases[0].classname, "Calc > deep", "the outermost group first, without the file");
     assert_eq!(cases[0].outcome, TestOutcome::Failed);
     assert!(cases[0].detail.as_deref().unwrap().contains("\n      at b.test.js:2:102\n"));
 }
@@ -67,4 +68,13 @@ fn a_vitest_case_is_named_by_its_file_and_its_group_path() {
 #[test]
 fn text_that_is_not_xml_is_an_error_not_a_pass() {
     assert!(parse("<testsuites><testcase name=\"a\"></testsuite>").is_err());
+}
+
+/// Before Node 24 every `classname` is `test`.
+#[test]
+fn a_node_case_is_named_by_the_suites_around_it() {
+    let xml = r#"<testsuites><testsuite name="Calc"><testsuite name="deep"><testcase name="a" classname="test"/></testsuite><testcase name="b" classname="test"/></testsuite>
+      <testcase name="c" classname="test"/></testsuites>"#;
+    let named: Vec<_> = parse(xml).unwrap().into_iter().map(|case| (case.classname, case.name)).collect();
+    assert_eq!(named, [("Calc > deep".into(), "a".into()), ("Calc".into(), "b".into()), (String::new(), "c".into())]);
 }
