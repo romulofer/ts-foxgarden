@@ -10,7 +10,7 @@ use std::path::Path;
 use fg_extension::{ModulePathSite, ModulePathTargets};
 use tree_sitter::{Node, Tree};
 
-use crate::{module_aliases, packages};
+use crate::{module_aliases, node_builtins, packages};
 use crate::{CSS, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 
 /// Script extensions an import leaves out unless the file already spells
@@ -76,9 +76,10 @@ pub(crate) fn site(language_id: &str, tree: &Tree, source: &str, byte: usize) ->
 /// `typed`: what the project's configuration has a name for, then its packages.
 pub(crate) fn targets(language_id: &str, file: &Path, typed: &str) -> ModulePathTargets {
     let mut targets = ModulePathTargets::default();
-    if [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id) {
+    if [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id) && !typed.starts_with('.') {
         module_aliases::add_targets(file, typed, &mut targets);
         packages::add_targets(file, typed, &mut targets);
+        node_builtins::add_targets(language_id, file, typed, &mut targets);
     }
     targets
 }

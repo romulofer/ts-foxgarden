@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::module_aliases::{Pattern, follow};
 
-const DECLARED_IN: &[&str] = &["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+pub(crate) const DECLARED_IN: &[&str] = &["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 
 /// Adds what `typed`, a path up to its last `/`, may go on with.
 pub(crate) fn add_targets(file: &Path, typed: &str, into: &mut ModulePathTargets) {
@@ -29,17 +29,27 @@ pub(crate) fn add_targets(file: &Path, typed: &str, into: &mut ModulePathTargets
     add_inside(file, typed, into);
 }
 
-fn manifest(folder: &Path) -> Option<Value> {
+pub(crate) fn manifest(folder: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(folder.join("package.json")).ok()?).ok()
 }
 
 fn add_declared(manifest: &Value, typed: &str, into: &mut ModulePathTargets) {
     let declared = DECLARED_IN.iter().filter_map(|kind| manifest.get(kind)?.as_object()).flatten();
+    let is_declared = |name: &str| DECLARED_IN.iter().any(|kind| manifest.get(kind).is_some_and(|names| names.get(name).is_some()));
     for (name, version) in declared {
         // `@types/react` is what `react` is checked with, never imported itself.
-        if name.starts_with("@types/") {
-            continue;
-        }
+        // Where that package is not there, its types can be: `mdast`.
+        let name = match name.strip_prefix("@types/") {
+            Some("node" | "bun") => continue,
+            Some(typed) => {
+                let name = typed.split_once("__").map_or(typed.to_string(), |(scope, name)| format!("@{scope}/{name}"));
+                if is_declared(&name) {
+                    continue;
+                }
+                name
+            }
+            None => name.clone(),
+        };
         if let Some(rest) = name.strip_prefix(typed).filter(|rest| !rest.is_empty()) {
             into.names.push(ModulePathName { text: rest.to_string(), detail: version.as_str().map(str::to_string) });
         }

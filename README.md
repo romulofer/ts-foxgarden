@@ -73,7 +73,14 @@ Typing `/` inside an import's path (`import { Task } from '../'`, `export ... fr
 relative to the file; a folder accepted lists what is inside it. A script's
 `.ts`, `.tsx`, `.js`, `.jsx` and `.d.ts` are left out of the name unless the
 file's other relative imports already spell theirs (`'./task.js'`). A name
-starting with neither `./` nor `../` is a package and is not completed.
+starting with neither `./` nor `../` goes on with:
+
+- what `paths` and `baseUrl` of the nearest `tsconfig.json` or `jsconfig.json`
+  name (`@/`), with what it `extends` (`${configDir}` included);
+- the packages the `package.json`s up to the repository's root declare, and what
+  each one `exports`; a `package.json`'s own `imports` (`#lib/`);
+- Node's modules (`node:fs`), in JavaScript and where Node's types are.
+
 Stylesheets get the same in `@import`, `@use`, `@forward` and `url(...)`,
 relative even without `./`; SCSS's `@use` leaves out `.scss`. Ctrl+Space
 inside such a string lists the folder too. No server is needed.

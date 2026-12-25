@@ -115,8 +115,47 @@ fn a_project_split_in_references_beside_it_has_the_names_of_those() {
 
 #[test]
 fn a_target_with_an_ending_tells_which_files_count() {
-    let patterns = [Pattern { key: "locale/*".to_string(), targets: vec!["./dist/*.js".to_string(), "./a/*/index.js".to_string()] }];
+    let patterns = [Pattern { key: "locale/*".to_string(), targets: vec!["./dist/*.js".to_string()] }];
     let mut targets = ModulePathTargets::default();
     follow(&patterns, Path::new("pkg"), "locale/", &mut targets);
     assert_eq!(targets.folders, [ModulePathFolder { path: Path::new("pkg").join("./dist/"), ending: Some(".js".to_string()) }]);
+}
+
+#[test]
+fn a_target_that_goes_on_after_the_name_offers_the_folders_that_have_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = r#"{"compilerOptions": {"paths": {"@acme/*": ["packages/*/src"], "@app/*": ["apps/*-app/src/main"]}}}"#;
+    write(
+        dir.path(),
+        &[
+            ("tsconfig.json", config),
+            ("packages/ui/src/index.ts", ""),
+            ("packages/core/src/index.ts", ""),
+            ("packages/docs/readme.md", ""),
+            ("packages/notes.md", ""),
+            ("apps/web-app/src/main.ts", ""),
+            ("apps/web-e2e/src/main.ts", ""),
+        ],
+    );
+    let packages = targets(dir.path(), "apps/web-app/src/main.ts", "@acme/");
+    assert_eq!(names(&packages), ["core", "ui"]);
+    assert_eq!(packages.names[0].detail.as_deref(), Some("core/src"));
+    assert_eq!(names(&targets(dir.path(), "a.ts", "@app/")), ["web"]);
+}
+
+#[test]
+fn a_base_may_name_the_folder_of_the_configuration_that_extends_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[
+            ("config/base.json", r#"{"compilerOptions": {"paths": {"@/*": ["${configDir}/src/*"]}}}"#),
+            ("web/tsconfig.json", r#"{"extends": "../config/base.json"}"#),
+            ("web/src/a.ts", ""),
+        ],
+    );
+    let all = targets(dir.path(), "web/src/a.ts", "");
+    assert_eq!(names(&all), ["@/"]);
+    assert_eq!(all.names[0].detail.as_deref().map(|path| path.replace('\\', "/")).as_deref(), Some("src/*"));
+    assert_eq!(folders(dir.path(), &targets(dir.path(), "web/src/a.ts", "@/")), ["web/src"]);
 }

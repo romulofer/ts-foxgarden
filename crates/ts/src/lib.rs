@@ -29,6 +29,7 @@ mod main_guard;
 mod markup;
 mod module_aliases;
 mod module_paths;
+mod node_builtins;
 mod node_global;
 mod packages;
 mod prettier;

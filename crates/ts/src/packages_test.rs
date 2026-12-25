@@ -41,6 +41,14 @@ fn the_packages_declared_from_the_file_up_to_the_repository_are_offered() {
 }
 
 #[test]
+fn types_whose_package_is_not_declared_are_imported_by_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = r#"{"dependencies": {"react": "19"}, "devDependencies": {"@types/babel__core": "7", "@types/mdast": "4", "@types/node": "24", "@types/react": "19"}}"#;
+    write(dir.path(), &[("package.json", manifest)]);
+    assert_eq!(names(&targets(dir.path(), "a.ts", "")), ["react", "@babel/core", "mdast"]);
+}
+
+#[test]
 fn a_package_offers_what_it_exports() {
     let dir = tempfile::tempdir().unwrap();
     let exports = r#"{"exports": {
