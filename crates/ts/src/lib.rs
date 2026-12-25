@@ -8,7 +8,8 @@
 //! A `node` build tool with no compile step runs a script, with a run marker on its
 //! `require.main === module` (or `import.meta.main`) guard, a ▶ on each Jest, Vitest, Bun, Playwright
 //! or `node:test` test and group, and each script of a
-//! `package.json`, and of each workspace member it names, is a task in the command palette.
+//! `package.json`, and of each workspace member it names, is a task in the command palette; the
+//! `dev`, `start` or `serve` one is what running the project runs.
 //!
 //! HTML and CSS belong here rather than in a framework extension: a Svelte
 //! component, a Vue file and a plain page all embed them.
@@ -16,7 +17,7 @@
 use std::path::Path;
 
 use fg_extension::{
-    BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
+    BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, RunTask, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
     CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, LintFinding, Linter, ModulePathSite, ModulePathTargets, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
 };
 
@@ -113,6 +114,10 @@ impl Extension for TsExtension {
 
     fn task_command(&self, tool_id: &str, project_root: &Path, arguments: &[String]) -> Option<CommandSpec> {
         (tool_id == NODE_TOOL).then(|| scripts::command(project_root, arguments))
+    }
+
+    fn run_tasks(&self, tool_id: &str, project_root: &Path) -> Vec<RunTask> {
+        if tool_id == NODE_TOOL { scripts::run_tasks(project_root) } else { Vec::new() }
     }
 
     fn run_tool(&self, project_root: &Path, entry_point: &str) -> Option<String> {

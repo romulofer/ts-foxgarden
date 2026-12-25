@@ -111,3 +111,33 @@ fn a_task_is_what_follows_the_package_managers_name() {
     assert_eq!(spec.program, std::path::PathBuf::from(program("pnpm")));
     assert_eq!((spec.args, spec.cwd), (vec!["run".to_string(), "build".to_string()], dir.path().to_path_buf()));
 }
+
+fn run_task(label: &str, task: &str, dir: Option<&str>) -> RunTask {
+    RunTask { label: label.to_string(), task: task.to_string(), dir: dir.map(Into::into) }
+}
+
+#[test]
+fn a_project_is_run_by_its_development_script_else_the_one_that_starts_it() {
+    let dir = project(r#"{"scripts":{"build":"vite build","start":"node .","dev":"vite"}}"#);
+    assert_eq!(run_tasks(dir.path()), [run_task("dev", "run dev", None)]);
+    let dir = project(r#"{"scripts":{"serve":"http-server","start":"node .","dev":1}}"#);
+    assert_eq!(run_tasks(dir.path()), [run_task("start", "run start", None)]);
+    assert!(run_tasks(project(r#"{"scripts":{"build":"tsc","dev:css":"sass"}}"#).path()).is_empty());
+    assert!(run_tasks(project("{ not json").path()).is_empty());
+}
+
+#[test]
+fn a_workspace_whose_root_runs_nothing_is_run_by_its_members_each_in_its_directory() {
+    let members = |root: &str| {
+        let dir = project(root);
+        write(dir.path(), "apps/web/package.json", r#"{"name":"@acme/web","scripts":{"dev":"vite"}}"#);
+        write(dir.path(), "apps/api/package.json", r#"{"scripts":{"start":"node ."}}"#);
+        write(dir.path(), "apps/lib/package.json", r#"{"scripts":{"build":"tsc"}}"#);
+        run_tasks(dir.path())
+    };
+    assert_eq!(
+        members(r#"{"workspaces":["apps/*"]}"#),
+        [run_task("apps/api \u{203a} start", "run start", Some("apps/api")), run_task("@acme/web \u{203a} dev", "run dev", Some("apps/web"))]
+    );
+    assert_eq!(members(r#"{"workspaces":["apps/*"],"scripts":{"dev":"turbo dev"}}"#), [run_task("dev", "run dev", None)]);
+}

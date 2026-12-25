@@ -144,6 +144,11 @@ build tool; the first one registered wins. Files and tests run in a folder with 
 `package.json` too, and Run ▸ Run File runs a file that has no such guard (JSX only
 in a Bun project).
 
+Run ▸ Run Project (`Ctrl+F5`) runs the project's `dev` script, else its `start`,
+else its `serve`, through its package manager. In a workspace whose root has none
+of them it runs the only member that has one; where several do, Run ▸ Edit
+Configurations… ▸ New ▸ Task offers each in turn.
+
 Each script of the `package.json` is a task in the command palette (`npm: build`,
 `yarn: dev`, `bun: test`), run in the project root with the package manager the
 lockfile names (`pnpm-lock.yaml`, `yarn.lock`, `bun.lock`/`bun.lockb`), else the

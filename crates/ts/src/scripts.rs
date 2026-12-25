@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use fg_extension::{CommandSpec, ProjectTask};
+use fg_extension::{CommandSpec, ProjectTask, RunTask};
 
 use crate::workspaces;
 
@@ -67,6 +67,33 @@ fn package_tasks(dir: &Path, manager: &str, member: Option<&str>) -> Vec<Project
             report_dirs: Vec::new(),
         })
         .collect()
+}
+
+/// The scripts that run a package, by convention, the one for development
+/// first: `start` may take a build beforehand.
+const RUN_SCRIPTS: [&str; 3] = ["dev", "start", "serve"];
+
+/// The script that runs the project: the root package's own, else one for each
+/// workspace member that has one, run in its directory.
+pub(crate) fn run_tasks(project_root: &Path) -> Vec<RunTask> {
+    if let Some(script) = run_script(project_root) {
+        return vec![RunTask { label: script.to_string(), task: format!("run {script}"), dir: None }];
+    }
+    workspaces::members(project_root)
+        .into_iter()
+        .filter_map(|member| {
+            let script = run_script(&member)?;
+            let dir = member.strip_prefix(project_root).unwrap_or(&member).to_path_buf();
+            let name = package_name(&member).unwrap_or_else(|| dir.display().to_string());
+            Some(RunTask { label: format!("{name} \u{203a} {script}"), task: format!("run {script}"), dir: Some(dir) })
+        })
+        .collect()
+}
+
+fn run_script(dir: &Path) -> Option<&'static str> {
+    let package = package_json(dir)?;
+    let scripts = package.get("scripts")?;
+    RUN_SCRIPTS.into_iter().find(|script| scripts.get(script).is_some_and(|command| command.is_string()))
 }
 
 /// The project's package manager with `arguments`, as written after its name:
