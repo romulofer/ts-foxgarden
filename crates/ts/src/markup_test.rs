@@ -113,3 +113,57 @@ fn other_languages_are_left_alone() {
     assert_eq!(closing_tag(CSS, &tree, &source, byte), None);
     assert_eq!(completion_site(crate::TYPESCRIPT, &tree, &source, byte), None);
 }
+
+#[test]
+fn html_has_names_without_a_server() {
+    let names = |marked: &str| {
+        let (source, byte, tree) = parsed(HTML, marked);
+        let found = markup_names(HTML, &tree, &source, byte)?;
+        Some(found.names.into_iter().map(|name| name.written.unwrap_or(name.label)).collect::<Vec<_>>())
+    };
+    let has = |marked: &str, name: &str| names(marked).is_some_and(|names| names.iter().any(|known| known == name));
+    assert!(has("<di|", "div"));
+    assert!(has("<a |>", "href=\"${cursor}\"") && has("<a |>", "class=\"${cursor}\""));
+    assert!(has("<input |>", "disabled"));
+    assert!(has("<input type=\"|\">", "email") && !has("<button type=\"|\">", "email"));
+    assert!(has("<p>a &nb|</p>", "&nbsp;"));
+    assert_eq!(names("<script>a &nb|</script>"), None);
+    assert_eq!(names("<p>word|</p>"), None);
+}
+
+#[test]
+fn an_abbreviation_is_expanded_in_markup_alone() {
+    let expanded = |marked: &str| {
+        let (mut source, byte, tree) = parsed(HTML, marked);
+        let found = abbreviation(HTML, &tree, &source, byte)?;
+        source.replace_range(found.start..byte, &found.text);
+        Some(source)
+    };
+    for (marked, expected) in [
+        ("ul>li|", "<ul>\n\t<li>${cursor}</li>\n</ul>"),
+        ("<ul>\n  .a|\n</ul>", "<ul>\n  <li class=\"a\">${cursor}</li>\n</ul>"),
+        ("<p>b|</p>", "<p><b>${cursor}</b></p>"),
+        ("<br>\nhr|", "<br>\n<hr>${cursor}"),
+    ] {
+        assert_eq!(expanded(marked).as_deref(), Some(expected), "{marked}");
+    }
+    for marked in [
+        "<div\n  title|>", "<!--\nul>li| -->", "<script>\na.b|\n</script>", "<style>\na.b|\n</style>", "<p>the b|</p>", "b|old",
+        "title| of it", "<p>\nWord|</p>",
+    ] {
+        assert_eq!(expanded(marked), None, "{marked}");
+    }
+}
+
+#[test]
+fn an_attribute_gets_quotes() {
+    let quotes = |marked: &str| {
+        let (source, byte, tree) = parsed(HTML, marked);
+        attribute_quotes(HTML, &tree, &source, byte)
+    };
+    assert_eq!(quotes("<a class=|>"), Some(AttributeQuotes { or_braces: false }));
+    assert_eq!(quotes("<my-el data-x=|"), Some(AttributeQuotes { or_braces: false }));
+    for marked in ["a=|", "<a href=\"?a=|\">", "<a =|>", "<script>a=|</script>", "<a>b=|</a>", "<a href=?a=|>"] {
+        assert_eq!(quotes(marked), None, "{marked}");
+    }
+}

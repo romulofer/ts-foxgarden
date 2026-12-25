@@ -161,3 +161,103 @@ fn a_file_without_jsx_is_left_alone() {
     assert_eq!(markup::closing_tag(TYPESCRIPT, &tree, &source, byte), None);
     assert_eq!(markup::completion_site(TYPESCRIPT, &tree, &source, 3), None);
 }
+
+fn names_at(marked: &str) -> Option<(Vec<String>, bool)> {
+    let [javascript, tsx] = LANGUAGES.map(|language_id| {
+        let (source, byte, tree) = parsed(language_id, marked);
+        let found = markup::markup_names(language_id, &tree, &source, byte)?;
+        Some((found.names.into_iter().map(|name| name.written.unwrap_or(name.label)).collect(), found.beside_server))
+    });
+    assert_eq!(javascript, tsx, "{marked}");
+    tsx
+}
+
+#[test]
+fn tags_and_attributes_have_names_without_a_server() {
+    let (tags, beside_server) = names_at(&component("<di|")).unwrap();
+    assert!(["div", "A"].iter().all(|tag| tags.iter().any(|name| name == tag)), "{tags:?}");
+    assert!(!beside_server);
+    let (attributes, _) = names_at(&component("<label |>")).unwrap();
+    for expected in ["htmlFor=\"${cursor}\"", "className=\"${cursor}\"", "onClick={${cursor}}"] {
+        assert!(attributes.iter().any(|name| name == expected), "{expected}");
+    }
+    assert_eq!(names_at(&component("<input type=\"|\" />")).unwrap().0[0], "button");
+    assert_eq!(names_at(&component("<Card |>")), Some((Vec::new(), false)));
+    assert_eq!(names_at(&component("<Menu.It|>")), None);
+}
+
+#[test]
+fn an_entity_is_completed_in_text_and_no_operator_is_one() {
+    let (names, beside_server) = names_at(&component("<p>a &nb|</p>")).unwrap();
+    assert!(names.iter().any(|name| name == "&nbsp;") && beside_server);
+    assert_eq!(site_at(&component("<p>a &nb|</p>")), Some(("&nb".to_string(), true)));
+    for code in ["<p>{a &b|}</p>", "a &b|", "<p>{a}</p> &b|"] {
+        assert_eq!(site_at(&component(code)), None, "{code}");
+    }
+}
+
+/// The source with the abbreviation at the caret expanded.
+fn expanded(marked: &str) -> Option<String> {
+    let [javascript, tsx] = LANGUAGES.map(|language_id| {
+        let (mut source, byte, tree) = parsed(language_id, marked);
+        let found = markup::abbreviation(language_id, &tree, &source, byte)?;
+        source.replace_range(found.start..byte, &found.text);
+        Some(source)
+    });
+    assert_eq!(javascript, tsx, "{marked}");
+    tsx
+}
+
+#[test]
+fn an_abbreviation_stands_for_markup_in_an_elements_text() {
+    for (marked, expected) in [
+        ("<div>\n      p.a|\n    </div>", "<div>\n      <p className=\"a\">${cursor}</p>\n    </div>"),
+        ("<ul>.a|</ul>", "<ul><li className=\"a\">${cursor}</li></ul>"),
+        ("<div>\n      ul>li*2|\n    </div>", "<div>\n      <ul>\n\t<li>${cursor}</li>\n\t<li></li>\n</ul>\n    </div>"),
+        ("<div>\n      A>p{x}|\n    </div>", "<div>\n      <A>\n\t<p>x</p>\n</A>${cursor}\n    </div>"),
+        ("<>\n      {b}\n      br/|\n    </>", "<>\n      {b}\n      <br />${cursor}\n    </>"),
+    ] {
+        assert_eq!(expanded(&component(marked)), Some(component(expected)), "{marked}");
+    }
+}
+
+#[test]
+fn code_is_no_abbreviation() {
+    for code in ["<p>{\n a.b|}</p>", "\n form.input|", "<p title={\n a.b|}>x</p>", "<div>\n Some text|</div>", "<div>\n word.x|</div>", "<div>\n X.com|</div>", "<div><svg\n aria-hidden|></svg></div>"] {
+        assert_eq!(expanded(&component(code)), None, "{code}");
+    }
+    assert_eq!(expanded("const a = 1;\nform.input|"), None);
+}
+
+#[test]
+fn an_attribute_gets_quotes_and_code_does_not() {
+    let quotes = |marked: &str| {
+        let [javascript, tsx] = LANGUAGES.map(|language_id| {
+            let (source, byte, tree) = parsed(language_id, marked);
+            markup::attribute_quotes(language_id, &tree, &source, byte).is_some()
+        });
+        assert_eq!(javascript, tsx, "{marked}");
+        tsx
+    };
+    for tag in ["<div className=|>x</div>", "<Card item=|", "<a href=\"b\" title=|></a>"] {
+        assert!(quotes(&component(tag)), "{tag}");
+    }
+    for code in ["<p>{a =|}</p>", "<div className=\"a=|\">", "<div>a=|</div>", "<div =|>", "<p on={() => a=|}>"] {
+        assert!(!quotes(&component(code)), "{code}");
+    }
+    assert!(!quotes("let a = 1;\nif (a < b) { c=| }"));
+}
+
+#[test]
+fn a_component_with_type_arguments_is_closed_and_completed() {
+    let tsx = |marked: &str| parsed(TSX, marked);
+    let (source, byte, tree) = tsx(&component("<List<Order>>|"));
+    assert_eq!(markup::closing_tag(TSX, &tree, &source, byte).unwrap().text, "</List>");
+    for (marked, typed) in [("<List<Order> ite|>", "ite"), ("<List<(a: A) => void> |>", "")] {
+        let (source, byte, tree) = tsx(&component(marked));
+        let site = markup::completion_site(TSX, &tree, &source, byte).unwrap_or_else(|| panic!("{marked}"));
+        assert_eq!(&source[site.word_start..byte], typed, "{marked}");
+    }
+    let (source, byte, tree) = tsx(&component("<List<Ord|"));
+    assert_eq!(markup::completion_site(TSX, &tree, &source, byte), None, "a type, which the usual rule completes");
+}

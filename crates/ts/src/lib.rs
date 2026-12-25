@@ -16,7 +16,9 @@
 
 use std::path::Path;
 
+use fg_extension::emmet::Abbreviation;
 use fg_extension::{
+    AttributeQuotes, MarkupNames,
     BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, RunTask, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
     CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, LintFinding, Linter, ModulePathSite, ModulePathTargets, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
 };
@@ -175,6 +177,18 @@ impl Extension for TsExtension {
 
     fn completion_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<CompletionSite> {
         markup::completion_site(language_id, tree, source, byte)
+    }
+
+    fn markup_names(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<MarkupNames> {
+        markup::markup_names(language_id, tree, source, byte)
+    }
+
+    fn abbreviation(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<Abbreviation> {
+        markup::abbreviation(language_id, tree, source, byte)
+    }
+
+    fn attribute_quotes(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<AttributeQuotes> {
+        markup::attribute_quotes(language_id, tree, source, byte)
     }
 
     fn closing_tag(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<TagClose> {

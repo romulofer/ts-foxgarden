@@ -103,8 +103,15 @@ you are typing. Needs the TypeScript server, 6 and older or 7.
 Tags, attributes and attribute values are listed from the first character
 typed, by `vscode-html-language-server`; an accepted attribute goes on to its
 values. Typing `<div>` writes `</div>` after the caret, and `</` completes the
-innermost open tag, or goes past its end tag when that is already there. Those
-two need no server. Void elements (`<br>`) are left alone.
+innermost open tag, or goes past its end tag when that is already there. The `=` of
+an attribute writes its quotes. Those need no server. Void elements (`<br>`) are left
+alone. Without the server, HTML's own tags and attributes, and entities (`&nbsp;`),
+are listed all the same.
+
+An Emmet abbreviation (`ul>li.item*3`, `form>input:email`, `p>lorem10`) shows what it
+stands for as it is typed, and `Tab` writes it, the caret in the first place left
+empty. A word that is only a tag's name (`table`) is one too. CSS's abbreviations
+(`m10`) are not known.
 
 ## Typing JSX
 
@@ -112,7 +119,10 @@ The same goes for `.js`, `.jsx` and `.tsx`, fragments (`<>`) and components
 (`<Menu.Item>`) included, with the TypeScript server: the tags from the first
 letter, the attributes a component or an element takes, and the values the
 server knows. In a `className` the file's own names are listed, dashes included.
-The type arguments of `useState<Order>()` are not taken for a tag.
+The type arguments of `useState<Order>()` are not taken for a tag, and those of a
+component (`<List<Order>>`) do not keep it from being closed. Emmet writes
+`className` and `htmlFor` here, and a capitalized word is a component only where the
+file names it elsewhere.
 
 ## Language servers
 
