@@ -32,6 +32,7 @@ mod module_aliases;
 mod module_paths;
 mod node_builtins;
 mod node_global;
+mod npm_install;
 mod packages;
 mod prettier;
 mod report;
@@ -42,6 +43,8 @@ mod semicolons;
 mod test_entry;
 mod workspaces;
 mod server;
+
+use node_global::NodeEnv;
 
 pub const JAVASCRIPT: &str = "javascript";
 pub const TYPESCRIPT: &str = "typescript";
@@ -67,9 +70,17 @@ impl Extension for TsExtension {
         }
     }
 
-    /// The language servers are programs this extension starts.
+    /// The language servers are programs this extension starts, and installs.
     fn capabilities(&self) -> Vec<Capability> {
-        vec![Capability::ProcessExec]
+        vec![Capability::ProcessExec, Capability::DownloadFile]
+    }
+
+    fn check_server_prerequisites(&self, server_id: &str) -> Result<(), String> {
+        server::check_prerequisites(server_id)
+    }
+
+    fn server_install_commands(&self, _server_id: &str, folder: &Path) -> Result<Vec<CommandSpec>, String> {
+        Ok(vec![npm_install::command(folder, &NodeEnv::current())])
     }
 
     fn resolve_server_start(&self, server_id: &str, context: &ServerStartContext) -> Option<Result<ResolvedServerStart, String>> {

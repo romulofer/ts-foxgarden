@@ -122,8 +122,8 @@ fn files_are_recognized_by_extension() {
 }
 
 #[test]
-fn the_extension_declares_that_it_starts_the_language_servers() {
-    assert_eq!(TsExtension.capabilities(), vec![Capability::ProcessExec]);
+fn the_extension_declares_that_it_starts_and_installs_the_language_servers() {
+    assert_eq!(TsExtension.capabilities(), [Capability::ProcessExec, Capability::DownloadFile]);
     assert_eq!(TsExtension.contributions().language_servers.len(), 3);
 }
 

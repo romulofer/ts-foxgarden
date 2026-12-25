@@ -3,22 +3,69 @@
 //! (`vscode-langservers-extracted`) for HTML, and CSS and SCSS.
 //!
 //! None is bundled; they are npm packages the user installs, in the project
-//! (`npm install --save-dev typescript typescript-language-server`) or
-//! globally. A project on TypeScript 7 needs only `typescript`: its native
-//! compiler is the server. Each is found in the project's `node_modules/.bin` first, then on
-//! `PATH`, then in a Node version manager's or npm's global folder (`node_global`), and a
+//! (`npm install --save-dev typescript typescript-language-server`), in
+//! Settings > Language Servers… (`npm_install`) or globally. A project on TypeScript 7 needs only `typescript`: its native
+//! compiler is the server. Each is found in the project's `node_modules/.bin` first, then where
+//! Settings installed it, then on `PATH`, then in a Node version manager's or npm's global folder (`node_global`), and a
 //! path configured in Settings wins over all of them.
 
 use std::path::{Path, PathBuf};
 
-use fg_extension::{CommandSpec, LanguageServerContribution, ResolvedServerStart, ServerStartContext};
+use fg_extension::{
+    CommandSpec, InstallMethod, LanguageServerContribution, LatestVersionSource, ResolvedServerStart, ServerInstall, ServerStartContext,
+};
 
 use crate::node_global::{self, NodeEnv};
+use crate::npm_install;
 use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 
 pub const TYPESCRIPT_SERVER: &str = "typescript-language-server";
 pub const HTML_SERVER: &str = "vscode-html-language-server";
 pub const CSS_SERVER: &str = "vscode-css-language-server";
+const VSCODE_SERVERS: &str = "vscode-langservers-extracted";
+
+/// The oldest Node each package runs on.
+const TYPESCRIPT_SERVER_NODE: (u32, u32, u32) = (22, 22, 2);
+const VSCODE_SERVERS_NODE: (u32, u32, u32) = (18, 0, 0);
+
+/// `typescript-language-server`, with a TypeScript for the projects that have
+/// none of their own.
+fn typescript_install() -> ServerInstall {
+    ServerInstall {
+        version: "6.1.0".to_string(),
+        method: InstallMethod::Packages {
+            name: TYPESCRIPT_SERVER.to_string(),
+            files: npm_install::files(
+                include_str!("servers/typescript/package.json"),
+                include_str!("servers/typescript/package-lock.json"),
+            ),
+        },
+        launcher: ["node_modules", TYPESCRIPT_SERVER, "lib", "cli.mjs"].map(str::to_string).to_vec(),
+        github_repo: "typescript-language-server/typescript-language-server".to_string(),
+        latest_version_source: LatestVersionSource::Npm(TYPESCRIPT_SERVER.to_string()),
+        note: "Installs the server and TypeScript 6 with npm (26 MB on disk), each checked against a pinned \
+               checksum. Needs Node.js 22.22.2 or newer. A project's own server goes before it, and one on \
+               TypeScript 7 needs none: its compiler is the server."
+            .to_string(),
+    }
+}
+
+/// The HTML and the CSS server, which are one package.
+fn vscode_install(server_id: &str) -> ServerInstall {
+    ServerInstall {
+        version: "4.10.0".to_string(),
+        method: InstallMethod::Packages {
+            name: VSCODE_SERVERS.to_string(),
+            files: npm_install::files(include_str!("servers/vscode/package.json"), include_str!("servers/vscode/package-lock.json")),
+        },
+        launcher: ["node_modules", VSCODE_SERVERS, "bin", server_id].map(str::to_string).to_vec(),
+        github_repo: "hrsh7th/vscode-langservers-extracted".to_string(),
+        latest_version_source: LatestVersionSource::Npm(VSCODE_SERVERS.to_string()),
+        note: "Installs the HTML and the CSS server together with npm (96 MB on disk), each package checked \
+               against a pinned checksum. Needs Node.js 18 or newer. A project's own server goes before it."
+            .to_string(),
+    }
+}
 
 fn server(id: &str, display_name: &str, language_ids: &[&str]) -> LanguageServerContribution {
     LanguageServerContribution {
@@ -29,7 +76,7 @@ fn server(id: &str, display_name: &str, language_ids: &[&str]) -> LanguageServer
         binary_name: id.to_string(),
         args: vec!["--stdio".to_string()],
         initialization_options: None,
-        install: None,
+        install: Some(if id == TYPESCRIPT_SERVER { typescript_install() } else { vscode_install(id) }),
         virtual_documents: None,
         host_runtime: None,
     }
@@ -41,6 +88,12 @@ pub(crate) fn contributions() -> Vec<LanguageServerContribution> {
         server(HTML_SERVER, "HTML Language Server", &[HTML]),
         server(CSS_SERVER, "CSS Language Server", &[CSS, SCSS]),
     ]
+}
+
+/// Whether the Node here runs server `server_id`.
+pub(crate) fn check_prerequisites(server_id: &str) -> Result<(), String> {
+    let minimum = if server_id == TYPESCRIPT_SERVER { TYPESCRIPT_SERVER_NODE } else { VSCODE_SERVERS_NODE };
+    npm_install::check_node(server_id, minimum, &NodeEnv::current())
 }
 
 /// A program installed into the project (`node_modules/.bin/<name>`, with the
@@ -106,6 +159,9 @@ fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> O
         tsc
     } else if let Some(installed) = root.and_then(|root| project_program(root, &owned.binary_name)) {
         installed
+    } else if let Some(installed) = &context.installed_launcher {
+        args.insert(0, installed.display().to_string());
+        npm_install::node(env)
     } else if let Some(global) = node_global::find(&owned.binary_name, env) {
         args.splice(0..0, global.leading_args);
         global.binary

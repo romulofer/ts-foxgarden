@@ -31,7 +31,6 @@ fn each_server_serves_its_languages_and_is_started_over_stdio() {
     for server in &servers {
         assert_eq!(server.binary_name, server.id);
         assert_eq!(server.args, ["--stdio"]);
-        assert!(server.install.is_none(), "the user installs {}", server.id);
     }
 }
 
@@ -201,4 +200,37 @@ fn a_project_typescript_without_a_readable_version_is_not_taken_for_7() {
     install(dir.path(), "node_modules/.bin/tsc");
     let started = resolve(TYPESCRIPT_SERVER, &context(dir.path(), "")).unwrap();
     assert_eq!(started.binary, PathBuf::from("typescript-language-server"));
+}
+
+/// The copy installed in Settings goes after the project's own and before what
+/// the machine has; it is a script, so it is started through Node.
+#[test]
+fn an_installed_copy_goes_before_a_global_one_and_after_the_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let node = install(home.path(), ".nvm/versions/node/v22.14.0/bin/node");
+    install(home.path(), ".nvm/versions/node/v22.14.0/bin/typescript-language-server");
+    let env = NodeEnv { home: Some(home.path().to_path_buf()), ..NodeEnv::default() };
+    let context = ServerStartContext { installed_launcher: Some(PathBuf::from("/cache/cli.mjs")), ..context(dir.path(), "") };
+
+    let started = resolve_in(TYPESCRIPT_SERVER, &context, &env).unwrap();
+    assert_eq!(started.binary, node);
+    assert_eq!(started.args, ["/cache/cli.mjs", "--stdio"]);
+    assert_eq!(resolve_in(TYPESCRIPT_SERVER, &context, &NodeEnv::default()).unwrap().binary, PathBuf::from("node"));
+
+    let own = install(dir.path(), "node_modules/.bin/typescript-language-server");
+    assert_eq!(resolve_in(TYPESCRIPT_SERVER, &context, &env).unwrap().binary, own);
+}
+
+#[test]
+fn the_html_and_css_servers_are_installed_together_and_apart_from_typescripts() {
+    let folder = |id: &str| {
+        let server = contributions().into_iter().find(|server| server.id == id).unwrap();
+        match server.install.unwrap().method {
+            InstallMethod::Packages { name, .. } => name,
+            InstallMethod::Archive { .. } => panic!("{id} is a package"),
+        }
+    };
+    assert_eq!(folder(HTML_SERVER), folder(CSS_SERVER));
+    assert_ne!(folder(HTML_SERVER), folder(TYPESCRIPT_SERVER));
 }

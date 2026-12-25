@@ -109,9 +109,11 @@ The type arguments of `useState<Order>()` are not taken for a tag.
 
 ## Language servers
 
-None is bundled; they are npm packages. FoxGarden looks for each in the project's
-`node_modules/.bin`, then on `PATH`; a path set in Settings ▸ Language Servers…
-wins over both.
+None is bundled; they are npm packages. Settings ▸ Language Servers… installs each
+with `npm ci` from a lock file of this extension (`crates/ts/src/servers`), which
+pins every package by hash; the HTML and the CSS server come together.
+FoxGarden takes the one in the project's `node_modules/.bin`, else the installed
+one, else one on `PATH`; a path set in that dialog wins over all. In a project:
 
 ```sh
 npm install --save-dev typescript typescript-language-server   # JavaScript and TypeScript up to 6
@@ -127,7 +129,8 @@ with (`node_modules/typescript/package.json`):
   `node_modules/.bin/tsc --lsp --stdio` is the server instead.
 - **TypeScript 6 and older** run `typescript-language-server`, pointed at the
   project's `tsserver.js` so the types match the version the project uses.
-- With no TypeScript in the project, `typescript-language-server` from `PATH`.
+- With no TypeScript in the project, the `typescript-language-server` installed in
+  Settings (which brings a TypeScript 6), else the one from `PATH`.
 - A configured path to `tsc` or `tsgo` is started as the native server.
 
 Version 7's server does not send errors by itself; FoxGarden asks it for them, in

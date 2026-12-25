@@ -138,7 +138,7 @@ fn newest_first(dir: &Path) -> Vec<PathBuf> {
     versions
 }
 
-fn parse_version(name: &str) -> Option<(u32, u32, u32)> {
+pub(crate) fn parse_version(name: &str) -> Option<(u32, u32, u32)> {
     let mut parts = name.strip_prefix('v').unwrap_or(name).split('.').map(|part| part.parse().ok());
     Some((parts.next()??, parts.next()??, parts.next()??))
 }
