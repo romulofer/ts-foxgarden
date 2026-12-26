@@ -33,7 +33,7 @@ fn linter_in(language_id: &str, project_root: &Path, file: &Path, env: &NodeEnv)
     let command = CommandSpec::new(program, folder)
         .args(["--format", "json", "--stdin", "--stdin-filename"])
         .arg(file.display().to_string());
-    Some(Linter { name: "ESLint".to_string(), command: with_node(command, env), reads_saved_file: false })
+    Some(Linter { name: "ESLint".to_string(), command: with_node(command, env), reads_saved_file: false, fix_all: None })
 }
 
 /// The folder ESLint has to run in to find its configuration, which `file` has
@@ -55,6 +55,12 @@ fn folder_to_run_in<'a>(project_root: &Path, file: &'a Path) -> Option<&'a Path>
 fn is_configured_in(manifest: &Path) -> bool {
     let package = std::fs::read_to_string(manifest).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
     package.is_some_and(|package| package.get("eslintConfig").is_some())
+}
+
+/// Whether ESLint reads its configuration from `file`.
+pub(crate) fn is_config(file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    ["eslint.config.", ".eslintrc", ".eslintignore"].iter().any(|start| name.starts_with(start))
 }
 
 /// Reads the report ESLint wrote about `source`. Where there is none, what it

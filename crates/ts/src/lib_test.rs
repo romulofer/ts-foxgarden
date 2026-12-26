@@ -58,7 +58,7 @@ fn every_language_has_a_grammar_and_an_icon() {
         assert!(contributions.grammars.iter().any(|g| g.language_id == language.id), "{} has no grammar", language.id);
         assert!(contributions.file_icons.iter().any(|i| i.language_id == language.id), "{} has no icon", language.id);
     }
-    assert_eq!(contributions.languages.len(), 6);
+    assert_eq!(contributions.languages.len(), 7);
 }
 
 #[test]

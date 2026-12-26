@@ -7,10 +7,10 @@ use fg_extension::CommandSpec;
 
 use crate::node_global::NodeEnv;
 use crate::server::{project_program, with_node};
-use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
+use crate::{CSS, HTML, JAVASCRIPT, LESS, SCSS, TSX, TYPESCRIPT};
 
 /// The languages Prettier formats, those of other extensions among them.
-const LANGUAGES: [&str; 9] = [JAVASCRIPT, TYPESCRIPT, TSX, HTML, CSS, SCSS, "json", "jsonc", "yaml"];
+const LANGUAGES: [&str; 11] = [JAVASCRIPT, TYPESCRIPT, TSX, HTML, CSS, SCSS, LESS, "json", "jsonc", "yaml", "markdown"];
 
 /// Languages it formats with a plugin, which a project has to install and name
 /// in its configuration.

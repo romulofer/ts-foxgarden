@@ -18,21 +18,29 @@ component, a Vue file and a plain page all embed them.
 | `typescript` | `.ts` `.mts` `.cts` | `typescript-language-server` |
 | `typescriptreact` (TSX) | `.tsx` | `typescript-language-server` |
 | `html` | `.html` `.htm` | `vscode-html-language-server` |
-| `css` | `.css` | `vscode-css-language-server` |
+| `css` | `.css` `.pcss` `.postcss` | `vscode-css-language-server` |
+| `scss`, `less` | `.scss`, `.less` | `vscode-css-language-server` |
 
 Each has its tree-sitter grammar with the grammar crate's own highlight query
 (TypeScript's follow JavaScript's, as its grammar extends it), node kinds for
 sticky scroll and folding, and a file icon. TSX's id is the name the Language
 Server Protocol uses, because the id is also the `languageId` a server is told a
 document has. In an HTML page, `<script>` is highlighted as JavaScript and
-`<style>` as CSS.
+`<style>` as CSS, and in a script the template string after `/* css */`, `/* html */`, `/* js */`,
+`/* ts */` or `/* json */` as that language. Less's grammar knows only part of the language, so the
+syntax errors marked there are the server's.
 
 A second extension of this crate, `json`, brings `vscode-json-language-server` for JSON,
 whose language is one of FoxGarden's common file types. The server completes, checks and
 explains a file by its schema: the one it names in `$schema`, or that of `package.json`,
 `tsconfig*.json`, `jsconfig*.json`, `.eslintrc.json`, Babel's and Prettier's. It downloads
-schemas itself, those of the names above from schemastore.org. A project without the
+schemas itself, those of the names above from schemastore.org, and takes those that
+`json.schemas` in `.vscode/settings.json` names. A project without the
 server is not told that it is missing.
+
+A third one, `shell`, brings shell scripts [`bash-language-server`](https://github.com/bash-lsp/bash-language-server)
+(optional too), a ▶ on the `#!` line that runs the script with the interpreter named there, and
+clickable errors of Bash, dash, zsh and ksh. A file without an extension is known by its `#!`.
 
 ## Semicolons on save
 
@@ -70,8 +78,11 @@ it is saved. `Alt+Enter` offers its fixes and suggestions. It needs a configurat
 Biome (2.3 or newer) checks the files of a project set up for it, unless its `linter` is
 turned off; a project with both gets the problems of both. Biome reads the file on the
 disk, so after a fix the file is checked again once it is saved. Its fixes are offered from
-Biome 2.5 on, one at a time: it does not say which are safe. In Svelte and HTML files it
-only marks.
+Biome 2.5 on, one at a time or all the safe ones of the file, in Svelte and HTML files those of a
+`<script>` or `<style>`. A changed configuration has the open files checked again.
+
+Tools ▸ *Run TypeScript* checks the whole project with its own `tsc` and lists what it finds in
+Problems, closed files included.
 
 ## Import paths
 
@@ -83,7 +94,8 @@ file's other relative imports already spell theirs (`'./task.js'`). A name
 starting with neither `./` nor `../` goes on with:
 
 - what `paths` and `baseUrl` of the nearest `tsconfig.json` or `jsconfig.json`
-  name (`@/`), with what it `extends` (`${configDir}` included);
+  name (`@/`), with what it `extends` (`${configDir}` included), and the aliases that
+  `vite.config`, `vitest.config` and `svelte.config` declare, read as text;
 - the packages the `package.json`s up to the repository's root declare, and what
   each one `exports`; a `package.json`'s own `imports` (`#lib/`);
 - Node's modules (`node:fs`), in JavaScript and where Node's types are.
@@ -91,6 +103,10 @@ starting with neither `./` nor `../` goes on with:
 Stylesheets get the same in `@import`, `@use`, `@forward` and `url(...)`,
 relative even without `./`; SCSS's `@use` leaves out `.scss`. Ctrl+Space
 inside such a string lists the folder too. No server is needed.
+
+`Alt+Enter` on an import of a package the project does not have offers *Search npm for …*, which
+asks npm's registry when you pick it and writes the package into `package.json`. The install is
+yours to run.
 
 ## Auto-import
 
@@ -153,6 +169,11 @@ with (`node_modules/typescript/package.json`):
 Version 7's server does not send errors by itself; FoxGarden asks it for them, in
 the open files, after each edit.
 
+## New projects
+
+Node, React and Svelte, each in TypeScript. A new `.tsx` or `.jsx` in a React project and a new
+`.svelte` start as a component (a page or a layout in SvelteKit's routes).
+
 ## Running a script
 
 A project with a `package.json` gets a `node` build tool with no compile step. A
@@ -197,11 +218,23 @@ the outer one.
 FOXGARDEN_TEST_RUNNERS=<dir> cargo test real_runner -- --ignored
 ```
 
+## Debugging
+
+Debug on a ▶, a test, an open file or a `package.json` script (`F5` runs `dev` under the
+debugger where that is what running the project runs) uses Microsoft's
+[`vscode-js-debug`](https://github.com/microsoft/vscode-js-debug), which FoxGarden downloads
+the first time (pinned by its SHA-256; Settings ▸ External Tools… shows and removes it).
+Breakpoints take conditions, hit counts and log messages, in JavaScript and, by its source
+maps, in TypeScript; a pause on exceptions takes the uncaught ones or all.
+
+Every `node` of the run is debugged, those that the program starts included: a small script
+(`debug_preload.js`, loaded through `NODE_OPTIONS`) opens each one's inspector on a free
+port of this computer and tells the editor which. Bun, `.svelte` files and code that runs in
+the browser are not debugged.
+
 ## Not here yet
 
-An installer for the servers, the JSON and Markdown servers
-from `vscode-langservers-extracted`, and CSS and JavaScript embedded in JSX or template
-strings.
+Indented `.sass`, and a debugger or tests (bats) for shell scripts.
 
 ## Development
 

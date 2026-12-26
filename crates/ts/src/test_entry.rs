@@ -142,7 +142,7 @@ fn literal(node: Node, source: &str) -> Option<String> {
 /// Whether `file` is named or placed the way test files are: `*.test.*`,
 /// `*.spec.*`, `*_test.*`, or anything under a `test`, `tests` or `__tests__`
 /// directory.
-fn is_test_file(file: &Path) -> bool {
+pub(crate) fn is_test_file(file: &Path) -> bool {
     let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let named = stem.ends_with(".test") || stem.ends_with(".spec") || stem.ends_with("_test") || stem == "test";
     named

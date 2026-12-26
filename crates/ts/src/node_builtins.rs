@@ -67,6 +67,11 @@ const MODULES: &[&str] = &[
     "zlib",
 ];
 
+/// Whether `name`, without a `node:` before it, is one of them.
+pub(crate) fn is_builtin(name: &str) -> bool {
+    name != "test" && name != "sea" && name != "sqlite" && MODULES.contains(&name)
+}
+
 /// Adds what `typed`, a path up to its last `/`, may go on with.
 pub(crate) fn add_targets(language_id: &str, file: &Path, typed: &str, into: &mut ModulePathTargets) {
     let inside = match typed.strip_prefix("node:") {

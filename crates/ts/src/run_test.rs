@@ -10,6 +10,7 @@ fn the_file_runs_with_flags_before_it_and_arguments_after() {
         program_args: "--port 80".to_string(),
         env: vec![("MODE".to_string(), "test".to_string())],
         working_dir: None,
+        file: None,
     };
     let command = command(Path::new("/p"), &run);
     assert_eq!(command.args, ["--inspect", "--no-warnings", "/p/app.js", "--port", "80"]);
@@ -146,6 +147,17 @@ fn a_file_that_imports_playwright_runs_with_playwright_and_its_junit_report() {
     let report = crate::report::report_path(dir.path(), Runner::Playwright);
     assert!(spec.env.contains(&("PLAYWRIGHT_JUNIT_OUTPUT_FILE".to_string(), report.display().to_string())));
     assert_eq!(report.extension().unwrap(), "xml");
+}
+
+#[test]
+fn playwright_runs_in_the_projects_chosen_in_the_settings() {
+    let dir = playwright_project("import { test, expect } from '@playwright/test';\n");
+    std::fs::create_dir_all(dir.path().join(".foxgarden")).unwrap();
+    std::fs::write(dir.path().join(".foxgarden/project.json"), r#"{"settings":{"ts.playwright-projects":"chromium, Mobile Safari,"}}"#).unwrap();
+    let file = dir.path().join("e2e/login.spec.ts");
+    let line = line(&test_command(dir.path(), &file.display().to_string()));
+    let projects: Vec<_> = line.iter().filter(|argument| argument.starts_with("--project")).collect();
+    assert_eq!(projects, ["--project=chromium", "--project=Mobile Safari"]);
 }
 
 #[test]
@@ -294,4 +306,30 @@ fn a_file_node_runs_as_it_is_runs_in_any_folder() {
     }
     std::fs::write(dir.path().join("bun.lock"), "").unwrap();
     assert!(is_script(dir.path(), "/p/App.tsx"), "Bun runs JSX");
+}
+
+#[test]
+fn options_for_the_runtime_reach_it_through_any_runner() {
+    let options = ["--conditions=dev".to_string(), "--require=./my setup.js".to_string()];
+    let node = with_runtime_options(CommandSpec::new("node", "/p").arg("--test"), &options);
+    assert_eq!(node.args, ["--conditions=dev", "--require=./my setup.js", "--test"]);
+    assert!(node.env.is_empty());
+
+    let vitest = CommandSpec::new("/p/node_modules/.bin/vitest", "/p").arg("run").env("NODE_OPTIONS", "--no-warnings");
+    let vitest = with_runtime_options(vitest, &options);
+    assert_eq!(vitest.args, ["run"]);
+    let value = "--no-warnings --conditions=dev \"--require=./my setup.js\"";
+    assert_eq!(vitest.env.last().unwrap(), &("NODE_OPTIONS".to_string(), value.to_string()));
+}
+
+/// What `node` makes of a quoted option.
+#[test]
+#[ignore = "runs a real node"]
+fn a_real_node_reads_the_options_it_is_given() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("my \"setup\".js"), "globalThis.ready = 'yes';").unwrap();
+    let options = [format!("--require={}", dir.path().join("my \"setup\".js").display())];
+    let shell = CommandSpec::new("sh", dir.path()).args(["-c", "node -p globalThis.ready"]);
+    let output = with_runtime_options(shell, &options).to_command().output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "yes", "{}", String::from_utf8_lossy(&output.stderr));
 }

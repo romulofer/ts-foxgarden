@@ -58,3 +58,49 @@ fn the_extension_brings_the_server_alone() {
     assert_eq!(brought.language_servers.iter().map(|server| server.id.as_str()).collect::<Vec<_>>(), [server::JSON_SERVER]);
     assert!(brought.languages.is_empty());
 }
+
+#[test]
+fn the_projects_own_schemas_come_first() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".vscode")).unwrap();
+    let own = r#"{
+        // Ours.
+        "json.schemas": [
+            { "fileMatch": ["/data/*.json"], "url": "./schemas/my data.json" },
+            { "fileMatch": ["x.json"], "url": "https://example.com/x.json" },
+            { "fileMatch": ["y.json"], "schema": { "type": "object" } },
+        ],
+    }"#;
+    std::fs::write(dir.path().join(".vscode/settings.json"), own).unwrap();
+    let told: serde_json::Value = serde_json::from_str(&settings(dir.path())).unwrap();
+    let schemas = told["json"]["schemas"].as_array().unwrap();
+    assert_eq!(schemas.len(), SCHEMAS.len() + 3);
+    let url = schemas[0]["url"].as_str().unwrap();
+    assert!(url.starts_with("file:///") && url.ends_with("/schemas/my%20data.json"), "{url}");
+    assert_eq!(schemas[1]["url"], "https://example.com/x.json");
+    assert_eq!(schemas[2]["schema"]["type"], "object");
+    assert!(schemas[2]["url"].is_string());
+}
+
+#[test]
+fn an_accepted_key_takes_a_colon_where_it_has_none() {
+    let tail = |marked: &str| {
+        let byte = marked.find('|').unwrap();
+        JsonExtension.completion_tail("json", &marked.replacen('|', "", 1), byte)
+    };
+    for marked in ["{ \"module\"| }", "{\n  \"a\": [1, {}],\n  \"b\"|\n}", "{ // \"x\n \"b\"|}", "{ \"a\": { \"b\"|", "{ /* { */ \"say \\\"\"|}"] {
+        assert_eq!(tail(marked), Some(": "), "{marked}");
+    }
+    for marked in ["{ \"module\"|: 1 }", "{ \"a\": \"b\"| }", "[\"a\"|]", "[\"a\", \"b\"|]", "{ \"a\": \"\"| }", "{ a| }", "\"a\"|", "{ \"a\"  |}"] {
+        assert_eq!(tail(marked), None, "{marked}");
+    }
+    assert_eq!(JsonExtension.completion_tail("css", "{ \"a\"", 5), None);
+}
+
+#[test]
+fn only_a_schema_that_could_not_be_downloaded_is_not_the_files_problem() {
+    let is_spurious = |file: &str, message: &str| JsonExtension.is_spurious_server_diagnostic(Path::new("/p"), Path::new(file), "768", message);
+    assert!(is_spurious("/p/package.json", "Unable to load schema from 'https://www.schemastore.org/package.json': getaddrinfo ENOTFOUND."));
+    assert!(!is_spurious("/p/a.json", "Unable to load schema from '/p/schema.json': No content."));
+    assert!(!is_spurious("/p/a.json", "Incorrect type. Expected \"number\"."));
+}

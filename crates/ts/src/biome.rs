@@ -1,12 +1,13 @@
 //! Biome, for the projects that are set up for it: the one installed there
 //! formats the project's files and checks them, by its own configuration.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use fg_extension::{CommandSpec, LintFinding, LintFix, Linter, ProblemSeverity, SaveEdit, strip_json_comments};
 use serde_json::Value;
 
-use crate::node_global::NodeEnv;
+use crate::node_global::{self, NodeEnv};
 use crate::server::{project_program, with_node};
 use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
 
@@ -47,7 +48,7 @@ struct Setup<'a> {
 }
 
 impl<'a> Setup<'a> {
-    fn of(project_root: &Path, file: &'a Path) -> Option<Self> {
+    fn of(project_root: &Path, file: &'a Path, env: &NodeEnv) -> Option<Self> {
         let folders = || file.ancestors().skip(1).take_while(|folder| folder.starts_with(project_root));
         let config = |folder: &Path| CONFIG_FILES.iter().map(|name| folder.join(name)).find(|config| config.is_file());
         let folder = folders().find(|folder| config(folder).is_some())?;
@@ -58,7 +59,7 @@ impl<'a> Setup<'a> {
         Some(Self {
             folder,
             configs: folders().filter_map(config).map(read).collect(),
-            program: folders().find_map(|folder| project_program(folder, "biome")),
+            program: folders().find_map(|folder| project_program(folder, "biome")).or_else(|| on_path(env)),
         })
     }
 
@@ -73,6 +74,19 @@ impl<'a> Setup<'a> {
     }
 }
 
+/// One installed for all projects, on the `PATH` or in Node's global folder.
+fn on_path(env: &NodeEnv) -> Option<PathBuf> {
+    let names = if cfg!(windows) { ["biome.exe", "biome.cmd"] } else { ["biome"; 2] };
+    let folders: Vec<PathBuf> = env.path.as_deref().map(|path| std::env::split_paths(path).collect()).unwrap_or_default();
+    let on_path = folders.iter().flat_map(|folder| names.map(|name| folder.join(name))).find(|program| program.is_file());
+    on_path.or_else(|| node_global::find("biome", env).filter(|found| found.leading_args.is_empty()).map(|found| found.binary))
+}
+
+/// Whether Biome reads its configuration from `file`.
+pub(crate) fn is_config(file: &Path) -> bool {
+    file.file_name().is_some_and(|name| CONFIG_FILES.iter().any(|config| name == *config))
+}
+
 /// What formats `file`: the project's Biome, given the text on its standard
 /// input. `None` in a project that is not set up for it, or that has it do
 /// something else only.
@@ -82,14 +96,14 @@ pub(crate) fn formatter(language_id: &str, project_root: &Path, file: &Path) -> 
 
 fn formatter_in(language_id: &str, project_root: &Path, file: &Path, env: &NodeEnv) -> Option<Result<CommandSpec, String>> {
     let (_, part) = LANGUAGES.iter().find(|(language, _)| *language == language_id)?;
-    let setup = Setup::of(project_root, file)?;
+    let setup = Setup::of(project_root, file, env)?;
     // It leaves markup alone until told otherwise.
     let is_on = setup.is_enabled(Some(part), "formatter").unwrap_or(*part != "html");
     if !is_on || setup.is_enabled(None, "formatter") == Some(false) {
         return None;
     }
     let Some(program) = &setup.program else {
-        return Some(Err("the project uses Biome, which is not installed in its node_modules".to_string()));
+        return Some(Err("the project uses Biome, which is neither in its node_modules nor on the PATH".to_string()));
     };
     if [SCSS, "yaml"].contains(&language_id) && version_of(program).is_none_or(|version| version < SCSS_AND_YAML) {
         return None;
@@ -108,21 +122,26 @@ fn linter_in(language_id: &str, project_root: &Path, file: &Path, env: &NodeEnv)
     if !LANGUAGES.iter().any(|(language, _)| *language == language_id) {
         return None;
     }
-    let setup = Setup::of(project_root, file)?;
+    let setup = Setup::of(project_root, file, env)?;
     if setup.is_enabled(None, "linter") == Some(false) {
         return None;
     }
     let command = setup.command(setup.program.as_deref()?, env);
     let command = command.args(["lint", "--colors=off", "--max-diagnostics=none", "--reporter=rdjson"]).arg(file.display().to_string());
+    let fix_all = setup.command(setup.program.as_deref()?, env).args(["lint", "--write", "--colors=off"]);
+    let fix_all = fix_all.arg(format!("--stdin-file-path={}", file.display())).fine_exit_code(1);
     // Given a text on its standard input it reports nothing.
-    Some(Linter { name: NAME.to_string(), command, reads_saved_file: true })
+    Some(Linter { name: NAME.to_string(), command, reads_saved_file: true, fix_all: Some(fix_all) })
 }
 
-/// The major and minor version of the Biome `program` (in `node_modules/.bin`)
-/// starts.
+/// The major and minor version of the Biome `program` starts: one in
+/// `node_modules/.bin`, or a link into the package itself. `None` for one that
+/// came without a package.
 fn version_of(program: &Path) -> Option<(u32, u32)> {
-    let manifest = program.parent()?.parent()?.join("@biomejs").join("biome").join("package.json");
-    let package: Value = serde_json::from_str(&std::fs::read_to_string(manifest).ok()?).ok()?;
+    let beside = program.parent()?.parent()?.join("@biomejs").join("biome").join("package.json");
+    let own = || Some(std::fs::canonicalize(program).ok()?.parent()?.parent()?.join("package.json"));
+    let manifest = std::fs::read_to_string(beside).ok().or_else(|| std::fs::read_to_string(own()?).ok())?;
+    let package: Value = serde_json::from_str(&manifest).ok()?;
     let mut numbers = package["version"].as_str()?.split('.').map(str::parse);
     Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
 }
@@ -131,25 +150,57 @@ fn version_of(program: &Path) -> Option<(u32, u32)> {
 /// holds `source`. Where there is none, what it says is wrong.
 pub(crate) fn findings(linter: &Linter, source: &str, stdout: &str, stderr: &str) -> Result<Vec<LintFinding>, String> {
     let Ok(report) = serde_json::from_str::<Value>(stdout.trim()) else { return Err(first_problem(stderr)) };
-    // In a script inside of markup, a fix is placed as if the script were all.
     let file = linter.command.args.last().map(Path::new).and_then(Path::extension);
     let is_markup = file.is_some_and(|extension| ["html", "htm", "svelte"].iter().any(|markup| extension.eq_ignore_ascii_case(markup)));
-    let has_fixes = !is_markup && version_of(&linter.command.program).is_some_and(|version| version >= FIXES);
+    let has_fixes = version_of(&linter.command.program).is_some_and(|version| version >= FIXES);
+    let fixes = match (has_fixes, is_markup) {
+        (false, _) => Fixes::Unknown,
+        (true, false) => Fixes::InPlace,
+        (true, true) => Fixes::FromTheirScript,
+    };
     let positions = Positions::of(source);
     let problems = report["diagnostics"].as_array().into_iter().flatten();
-    Ok(problems.filter_map(|problem| finding(problem, &positions, has_fixes)).collect())
+    Ok(problems.filter_map(|problem| finding(problem, &positions, fixes)).collect())
 }
 
-fn finding(problem: &Value, positions: &Positions, has_fixes: bool) -> Option<LintFinding> {
+/// Where a report's fixes are.
+#[derive(Clone, Copy, PartialEq)]
+enum Fixes {
+    Unknown,
+    InPlace,
+    /// Each is placed as if the script or style with its problem were all of
+    /// the file, but by the file's lines.
+    FromTheirScript,
+}
+
+/// The text of the script or style that holds `byte`.
+fn embedded_around(source: &str, byte: usize) -> Option<Range<usize>> {
+    ["script", "style"].iter().find_map(|tag| {
+        let start = source[..byte].rfind(&format!("<{tag}"))?;
+        let start = start + source[start..].find('>')? + 1;
+        let end = start + source[start..].find(&format!("</{tag}"))?;
+        (start..end).contains(&byte).then_some(start..end)
+    })
+}
+
+fn finding(problem: &Value, positions: &Positions, fixes: Fixes) -> Option<LintFinding> {
     let rule = problem["code"]["value"].as_str();
     // What of it is safe is not told, so that none is applied unseen.
+    let (start, end) = positions.bytes(&problem["location"]["range"])?;
+    let embedded = (fixes == Fixes::FromTheirScript).then(|| embedded_around(positions.source, start)).flatten();
     let fix = |suggestion: &Value| {
-        let (start, end) = positions.bytes(&suggestion["range"])?;
+        let (mut start, mut end) = positions.bytes(&suggestion["range"])?;
+        if fixes == Fixes::FromTheirScript {
+            let embedded = embedded.as_ref()?;
+            (start, end) = (embedded.start + start, embedded.start + end);
+            if end > embedded.end || !positions.source.is_char_boundary(start) || !positions.source.is_char_boundary(end) {
+                return None;
+            }
+        }
         let edits = vec![SaveEdit { start, end, text: suggestion["text"].as_str()?.to_string() }];
         Some(LintFix { title: None, edits, is_automatic: false })
     };
-    let suggestions = problem["suggestions"].as_array().filter(|_| has_fixes);
-    let (start, end) = positions.bytes(&problem["location"]["range"])?;
+    let suggestions = problem["suggestions"].as_array().filter(|_| fixes != Fixes::Unknown);
     Some(LintFinding {
         range: start..end,
         severity: if problem["severity"] == "ERROR" { ProblemSeverity::Error } else { ProblemSeverity::Warning },

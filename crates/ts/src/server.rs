@@ -1,6 +1,7 @@
 //! The language servers: `typescript-language-server` for JavaScript and
 //! TypeScript, and the VS Code HTML, CSS and JSON servers
-//! (`vscode-langservers-extracted`) for HTML, CSS and SCSS, and JSON (`json`).
+//! (`vscode-langservers-extracted`) for HTML, CSS, SCSS and Less, and JSON (`json`),
+//! and `bash-language-server` for shell scripts (`shell`).
 //!
 //! None is bundled; they are npm packages the user installs, in the project
 //! (`npm install --save-dev typescript typescript-language-server`), in
@@ -17,17 +18,19 @@ use fg_extension::{
 
 use crate::node_global::{self, NodeEnv};
 use crate::npm_install;
-use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
+use crate::{CSS, HTML, JAVASCRIPT, LESS, SCSS, TSX, TYPESCRIPT};
 
 pub const TYPESCRIPT_SERVER: &str = "typescript-language-server";
 pub const HTML_SERVER: &str = "vscode-html-language-server";
 pub const CSS_SERVER: &str = "vscode-css-language-server";
 pub const JSON_SERVER: &str = "vscode-json-language-server";
+pub const SHELL_SERVER: &str = "bash-language-server";
 const VSCODE_SERVERS: &str = "vscode-langservers-extracted";
 
 /// The oldest Node each package runs on.
 const TYPESCRIPT_SERVER_NODE: (u32, u32, u32) = (22, 22, 2);
 const VSCODE_SERVERS_NODE: (u32, u32, u32) = (18, 0, 0);
+const SHELL_SERVER_NODE: (u32, u32, u32) = (20, 0, 0);
 
 /// `typescript-language-server`, with a TypeScript for the projects that have
 /// none of their own.
@@ -70,6 +73,22 @@ fn vscode_install(server_id: &str) -> ServerInstall {
     }
 }
 
+fn shell_install() -> ServerInstall {
+    ServerInstall {
+        version: "5.8.1".to_string(),
+        method: InstallMethod::Packages {
+            name: SHELL_SERVER.to_string(),
+            files: npm_install::files(include_str!("servers/shell/package.json"), include_str!("servers/shell/package-lock.json")),
+        },
+        launcher: ["node_modules", SHELL_SERVER, "out", "cli.js"].map(str::to_string).to_vec(),
+        github_repo: "bash-lsp/bash-language-server".to_string(),
+        latest_version_source: LatestVersionSource::Npm(SHELL_SERVER.to_string()),
+        note: "Installs the server with npm (19 MB on disk), each package checked against a pinned checksum. Needs \
+               Node.js 20 or newer. It marks problems with ShellCheck and formats with shfmt, where they are on the PATH."
+            .to_string(),
+    }
+}
+
 const SCHEMAS_NOTE: &str = " It downloads the schemas of package.json, tsconfig.json and the like from \
                             schemastore.org, and the one a file names in \"$schema\".";
 
@@ -82,7 +101,11 @@ fn server(id: &str, display_name: &str, language_ids: &[&str]) -> LanguageServer
         binary_name: id.to_string(),
         args: vec!["--stdio".to_string()],
         initialization_options: None,
-        install: Some(if id == TYPESCRIPT_SERVER { typescript_install() } else { vscode_install(id) }),
+        install: Some(match id {
+            TYPESCRIPT_SERVER => typescript_install(),
+            SHELL_SERVER => shell_install(),
+            id => vscode_install(id),
+        }),
         virtual_documents: None,
         host_runtime: None,
     }
@@ -92,7 +115,7 @@ pub(crate) fn contributions() -> Vec<LanguageServerContribution> {
     vec![
         server(TYPESCRIPT_SERVER, "TypeScript Language Server", &[JAVASCRIPT, TYPESCRIPT, TSX]),
         server(HTML_SERVER, "HTML Language Server", &[HTML]),
-        server(CSS_SERVER, "CSS Language Server", &[CSS, SCSS]),
+        server(CSS_SERVER, "CSS Language Server", &[CSS, SCSS, LESS]),
     ]
 }
 
@@ -101,9 +124,18 @@ pub(crate) fn json_contribution() -> LanguageServerContribution {
     server(JSON_SERVER, "JSON Language Server", &["json", "jsonc"])
 }
 
+/// Declared by an extension of its own (`shell::ShellExtension`).
+pub(crate) fn shell_contribution() -> LanguageServerContribution {
+    LanguageServerContribution { args: vec!["start".to_string()], ..server(SHELL_SERVER, "Bash Language Server", &["shellscript"]) }
+}
+
 /// Whether the Node here runs server `server_id`.
 pub(crate) fn check_prerequisites(server_id: &str) -> Result<(), String> {
-    let minimum = if server_id == TYPESCRIPT_SERVER { TYPESCRIPT_SERVER_NODE } else { VSCODE_SERVERS_NODE };
+    let minimum = match server_id {
+        TYPESCRIPT_SERVER => TYPESCRIPT_SERVER_NODE,
+        SHELL_SERVER => SHELL_SERVER_NODE,
+        _ => VSCODE_SERVERS_NODE,
+    };
     npm_install::check_node(server_id, minimum, &NodeEnv::current())
 }
 
@@ -161,7 +193,7 @@ fn modules_root(context: &ServerStartContext) -> Option<&Path> {
 
 /// `resolve`, with the environment the global folders are searched in.
 fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> Option<ResolvedServerStart> {
-    let owned = contributions().into_iter().chain([json_contribution()]).find(|server| server.id == server_id)?;
+    let owned = contributions().into_iter().chain([json_contribution(), shell_contribution()]).find(|server| server.id == server_id)?;
     let root = modules_root(context);
     let configured = context.configured_binary.trim();
     let is_typescript = server_id == TYPESCRIPT_SERVER;
@@ -192,6 +224,7 @@ fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> O
             args: vec!["--lsp".to_string(), "--stdio".to_string()],
             restart_key: format!("native {}", binary.display()),
             binary,
+            env: Vec::new(),
             initialization_options: None,
         });
     }
@@ -202,6 +235,7 @@ fn resolve_in(server_id: &str, context: &ServerStartContext, env: &NodeEnv) -> O
         binary,
         args,
         // VS Code's servers format only when they are told to.
+        env: Vec::new(),
         initialization_options: if is_typescript {
             Some(initialization_options(tsserver.as_deref()))
         } else {

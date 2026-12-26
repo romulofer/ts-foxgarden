@@ -9,7 +9,7 @@ use fg_extension::{
 };
 use tree_sitter::Tree;
 
-use crate::{CSS, HTML, JAVASCRIPT, SCSS, TSX, jsx};
+use crate::{CSS, HTML, JAVASCRIPT, LESS, SCSS, TSX, jsx};
 
 const TAGS: TagKinds = TagKinds {
     start: "start_tag",
@@ -22,7 +22,7 @@ const TAGS: TagKinds = TagKinds {
 pub(crate) fn completion_site(language_id: &str, tree: &Tree, source: &str, byte: usize) -> Option<CompletionSite> {
     let before = source.get(..byte)?;
     match language_id {
-        CSS | SCSS => Some(stylesheet_site(before)),
+        CSS | SCSS | LESS => Some(stylesheet_site(before)),
         HTML => match embedded_in(tree, byte) {
             Some("style_element") => Some(stylesheet_site(before)),
             Some(_) => None,

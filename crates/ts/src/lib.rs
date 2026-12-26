@@ -1,7 +1,7 @@
-//! JavaScript, TypeScript, HTML, CSS and SCSS support for FoxGarden, as an extension.
+//! JavaScript, TypeScript, HTML, CSS, SCSS and Less support for FoxGarden, as an extension.
 //!
 //! Contributes the languages the web is written in — JavaScript (with
-//! JSX), TypeScript, TSX, HTML, CSS and Sass's SCSS — each with its tree-sitter grammar,
+//! JSX), TypeScript, TSX, HTML, CSS, Sass's SCSS and Less — each with its tree-sitter grammar,
 //! highlight query, node kinds for sticky scroll and folding, and file icon.
 //! Language servers for them (found in the project's `node_modules`, on `PATH`, or in a Node
 //! version manager's or npm's global folder).
@@ -14,16 +14,21 @@
 //! HTML and CSS belong here rather than in a framework extension: a Svelte
 //! component, a Vue file and a plain page all embed them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fg_extension::emmet::Abbreviation;
 use fg_extension::{
-    AttributeQuotes, MarkupNames,
+    AnalyzerFinding, AnalyzerRun, ScaffoldSpec, AttributeQuotes, MarkupNames,
     BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, RunTask, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
-    CommentTokens, CompletionSite, InjectionContribution, LanguageContribution, LanguageId, LintFinding, Linter, ModulePathSite, ModulePathTargets, NodeKinds, ResolvedServerStart, SaveEdit, ServerStartContext, TagClose,
+    CommentTokens, CompletionSite, DebugAdapterAddress, DebugAttach, DebugTarget, DebugVariablePath, FetchText, InjectionContribution, LanguageContribution, LanguageId, LibrarySearch, LintFinding, Linter, ModulePathSite, ModulePathTargets, NodeKinds, ProjectFix, ResolvedServerStart, SaveEdit, ScriptInterpreters, ServerStartContext, TagClose,
 };
 
 mod biome;
+mod compiler;
+mod components;
+mod config_aliases;
+mod debug;
+mod debug_variables;
 mod eslint;
 mod jest_report;
 mod json;
@@ -36,18 +41,22 @@ mod module_paths;
 mod node_builtins;
 mod node_global;
 mod npm_install;
+mod npm_packages;
 mod packages;
 mod prettier;
 mod report;
 mod rerun;
 mod run;
+mod scaffold;
 mod scripts;
 mod semicolons;
+mod shell;
 mod test_entry;
 mod workspaces;
 mod server;
 
 pub use json::JsonExtension;
+pub use shell::ShellExtension;
 use node_global::NodeEnv;
 
 pub const JAVASCRIPT: &str = "javascript";
@@ -58,6 +67,7 @@ pub const TSX: &str = "typescriptreact";
 pub const HTML: &str = "html";
 pub const CSS: &str = "css";
 pub const SCSS: &str = "scss";
+pub const LESS: &str = "less";
 /// The build tool that runs a Node project: there is nothing to build, so it only
 /// launches scripts.
 pub const NODE_TOOL: &str = "node";
@@ -111,6 +121,10 @@ impl Extension for TsExtension {
         (tool_id == NODE_TOOL).then(|| run::test_command(project_root, filter))
     }
 
+    fn with_test_runtime_arguments(&self, tool_id: &str, command: CommandSpec, arguments: &[String]) -> Option<Result<CommandSpec, String>> {
+        (tool_id == NODE_TOOL).then(|| Ok(run::with_runtime_options(command, arguments)))
+    }
+
     fn test_results(&self, tool_id: &str, project_root: &Path) -> Vec<TestCase> {
         if tool_id == NODE_TOOL { report::results(project_root) } else { Vec::new() }
     }
@@ -143,6 +157,27 @@ impl Extension for TsExtension {
         (tool_id == NODE_TOOL).then(|| Ok(run::command(project_root, run)))
     }
 
+    fn debug_command(&self, tool_id: &str, project_root: &Path, target: DebugTarget<'_>, port: u16) -> Option<Result<CommandSpec, String>> {
+        (tool_id == NODE_TOOL).then(|| debug::command(project_root, target, port)).flatten()
+    }
+
+    fn debug_adapter_command(&self, adapter_id: &str, project_root: &Path, launcher: Option<&Path>) -> Option<Result<CommandSpec, String>> {
+        (adapter_id == debug::ADAPTER).then_some(Ok(debug::adapter_command(project_root, launcher?)))
+    }
+
+    fn debug_adapter_address(&self, adapter_id: &str, answer: &str) -> Option<DebugAdapterAddress> {
+        (adapter_id == debug::ADAPTER).then(|| debug::address(answer)).flatten()
+    }
+
+    fn debug_attach_arguments(&self, adapter_id: &str, attach: &DebugAttach) -> Option<String> {
+        (adapter_id == debug::ADAPTER).then(|| debug::attach_arguments(attach))
+    }
+
+    fn debug_variable_path(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize, paused_byte: usize) -> Option<DebugVariablePath> {
+        let is_script = [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id);
+        is_script.then(|| debug_variables::variable_path(tree, source, byte, paused_byte)).flatten()
+    }
+
     fn save_action_edits(&self, action_id: &str, language_id: &str, tree: &tree_sitter::Tree, source: &str) -> Vec<SaveEdit> {
         if action_id == semicolons::SEMICOLONS_ACTION && [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id) {
             semicolons::missing_semicolons(tree, source)
@@ -160,6 +195,10 @@ impl Extension for TsExtension {
         linters.into_iter().flatten().collect()
     }
 
+    fn is_linter_config(&self, file: &Path) -> bool {
+        biome::is_config(file) || eslint::is_config(file)
+    }
+
     fn lint_findings(&self, linter: &Linter, source: &str, stdout: &str, stderr: &str) -> Result<Vec<LintFinding>, String> {
         match linter.name.as_str() {
             biome::NAME => biome::findings(linter, source, stdout, stderr),
@@ -173,6 +212,40 @@ impl Extension for TsExtension {
 
     fn module_path_targets(&self, language_id: &str, file: &Path, typed: &str) -> ModulePathTargets {
         module_paths::targets(language_id, file, typed)
+    }
+
+    /// Less's grammar does not know all of Less (a detached ruleset, `~"..."`),
+    /// so what it does not read is left to the language server to mark.
+    fn is_misread(&self, language_id: &str, _source: &str, _error: std::ops::Range<usize>) -> bool {
+        language_id == LESS
+    }
+
+    fn scaffold_files(&self, spec: &ScaffoldSpec) -> Option<Vec<(PathBuf, String)>> {
+        scaffold::files(spec)
+    }
+
+    fn new_file_template(&self, _language_id: &str, _project_root: &Path, file: &Path) -> Option<String> {
+        components::react(file)
+    }
+
+    fn project_analyzer(&self, analyzer_id: &str, project_root: &Path) -> Option<PathBuf> {
+        (analyzer_id == compiler::TSC).then(|| compiler::program(project_root)).flatten()
+    }
+
+    fn run_analyzer(&self, _analyzer_id: &str, run: &AnalyzerRun) -> Result<Vec<AnalyzerFinding>, String> {
+        compiler::run(run)
+    }
+
+    fn library_search(&self, language_id: &str, _project_root: &Path, file: &Path, source: &str, byte: usize) -> Option<LibrarySearch> {
+        npm_packages::search(language_id, file, source, byte)
+    }
+
+    fn found_libraries(&self, search: &LibrarySearch, fetch: &FetchText) -> Result<Vec<ProjectFix>, String> {
+        npm_packages::found(search, fetch)
+    }
+
+    fn apply_project_fix(&self, fix: &ProjectFix, text: &str) -> Option<String> {
+        npm_packages::apply(fix, text)
     }
 
     fn completion_site(&self, language_id: &str, tree: &tree_sitter::Tree, source: &str, byte: usize) -> Option<CompletionSite> {
@@ -198,12 +271,16 @@ impl Extension for TsExtension {
     fn contributions(&self) -> Contributions {
         Contributions {
             save_actions: vec![semicolons::contribution()],
+            analyzers: vec![compiler::contribution()],
+            scaffolds: scaffold::contributions(),
+            project_settings: vec![run::playwright_setting()],
             build_tools: vec![BuildToolContribution {
                 id: NODE_TOOL.to_string(),
                 display_name: "Node.js".to_string(),
                 marker_files: vec!["package.json".to_string()],
             }],
             language_servers: server::contributions(),
+            debug_adapters: vec![debug::contribution()],
             injections: vec![
                 InjectionContribution { language_id: LanguageId::from(HTML), query: HTML_INJECTIONS.to_string() },
                 InjectionContribution { language_id: LanguageId::from(JAVASCRIPT), query: format!("{TEMPLATE_INJECTIONS}{JSX_INJECTIONS}") },
@@ -215,8 +292,10 @@ impl Extension for TsExtension {
                 language(TYPESCRIPT, "TypeScript", &["ts", "mts", "cts"], CommentTokens::c_style()),
                 language(TSX, "TSX", &["tsx"], CommentTokens::c_style()),
                 language(HTML, "HTML", &["html", "htm"], CommentTokens::block("<!--", "-->")),
-                language(CSS, "CSS", &["css"], CommentTokens::block("/*", "*/")),
+                // PostCSS has no syntax of its own: its plugins read CSS.
+                language(CSS, "CSS", &["css", "pcss", "postcss"], CommentTokens::block("/*", "*/")),
                 language(SCSS, "SCSS", &["scss"], CommentTokens::c_style()),
+                language(LESS, "Less", &["less"], CommentTokens::c_style()),
             ],
             grammars: vec![
                 GrammarContribution {
@@ -270,8 +349,19 @@ impl Extension for TsExtension {
                     highlight_query: Some(joined(&[tree_sitter_css::HIGHLIGHTS_QUERY, tree_sitter_scss::HIGHLIGHTS_QUERY])),
                     node_kinds: css_node_kinds(),
                 },
+                // Its crate's own query colors every name of a value a variable.
+                GrammarContribution {
+                    language_id: LESS.to_string(),
+                    source: GrammarSource::Builtin(LESS_LANGUAGE),
+                    highlight_query: Some(joined(&[tree_sitter_css::HIGHLIGHTS_QUERY, LESS_HIGHLIGHTS])),
+                    node_kinds: css_node_kinds(),
+                },
             ],
             // Nerd Fonts devicons and seti glyphs.
+            script_interpreters: vec![
+                ScriptInterpreters::new(JAVASCRIPT, &["node", "nodejs"]),
+                ScriptInterpreters::new(TYPESCRIPT, &["bun", "deno", "tsx", "ts-node"]),
+            ],
             file_icons: vec![
                 icon(JAVASCRIPT, '\u{e74e}'),
                 icon(TYPESCRIPT, '\u{e628}'),
@@ -279,21 +369,35 @@ impl Extension for TsExtension {
                 icon(HTML, '\u{e736}'),
                 icon(CSS, '\u{e749}'),
                 icon(SCSS, '\u{e74b}'),
+                icon(LESS, '\u{e758}'),
             ],
             ..Contributions::default()
         }
     }
 }
 
-// `tree-sitter-scss` hands its grammar over only as a `tree_sitter::Language`,
-// not as the `LanguageFn` constant the other grammar crates export, so its C
+// Nothing else of the crate is used, and it would not be linked.
+use tree_sitter_less as _;
+
+// `tree-sitter-scss` and `tree-sitter-less` hand theirs over only as a
+// `tree_sitter::Language`, not as the `LanguageFn` constant the other grammar crates export, so its C
 // entry point is named here directly.
 unsafe extern "C" {
     fn tree_sitter_scss() -> *const ();
+    fn tree_sitter_less() -> *const ();
 }
 
 /// The SCSS grammar, as the other grammars' `LANGUAGE` constants give theirs.
 const SCSS_LANGUAGE: tree_sitter_language::LanguageFn = unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_scss) };
+const LESS_LANGUAGE: tree_sitter_language::LanguageFn = unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_less) };
+
+/// What Less adds to CSS.
+const LESS_HIGHLIGHTS: &str = r#"
+(js_comment) @comment
+(variable) @variable
+(function_name) @function
+(plain_value) @string
+"#;
 
 /// A `<script>` in an HTML page is JavaScript and a `<style>` is CSS.
 const HTML_INJECTIONS: &str = r#"
@@ -306,7 +410,8 @@ const HTML_INJECTIONS: &str = r#"
 
 /// CSS in the template literals of the common CSS-in-JS libraries (`css`,
 /// `keyframes`, `createGlobalStyle`, `styled.tag`, `styled(Component)`, and the
-/// body of a `<style>` element, which only a grammar with JSX has), and HTML in an `html` tagged template. Each
+/// body of a `<style>` element, which only a grammar with JSX has), and HTML in an `html` tagged template. A
+/// comment before any other template names the language of what it holds (`/* css */`). Each
 /// text fragment between `${}` substitutions is embedded on its own.
 const TEMPLATE_INJECTIONS: &str = r#"
 ((call_expression
@@ -332,15 +437,42 @@ const TEMPLATE_INJECTIONS: &str = r#"
    arguments: (template_string (string_fragment) @injection.content))
  (#eq? @_tag "html")
  (#set! injection.language "html"))
+
+(_ (comment) @_tag . (template_string (string_fragment) @injection.content)
+ (#match? @_tag "^/[*]+ *css *[*]/$")
+ (#set! injection.language "css"))
+
+(_ (comment) @_tag . (template_string (string_fragment) @injection.content)
+ (#match? @_tag "^/[*]+ *html *[*]/$")
+ (#set! injection.language "html"))
+
+(_ (comment) @_tag . (template_string (string_fragment) @injection.content)
+ (#match? @_tag "^/[*]+ *(js|javascript) *[*]/$")
+ (#set! injection.language "javascript"))
+
+(_ (comment) @_tag . (template_string (string_fragment) @injection.content)
+ (#match? @_tag "^/[*]+ *(ts|typescript) *[*]/$")
+ (#set! injection.language "typescript"))
+
+(_ (comment) @_tag . (template_string (string_fragment) @injection.content)
+ (#match? @_tag "^/[*]+ *json *[*]/$")
+ (#set! injection.language "json"))
 "#;
 
-/// A `<style>{`...`}</style>` element: only the grammars with JSX have the node.
+/// A `<style>{`...`}</style>` element, and a `<script>` alike: only the grammars
+/// with JSX have the node.
 const JSX_INJECTIONS: &str = r#"
 ((jsx_element
    open_tag: (jsx_opening_element name: (identifier) @_tag)
    (jsx_expression (template_string (string_fragment) @injection.content)))
  (#eq? @_tag "style")
  (#set! injection.language "css"))
+
+((jsx_element
+   open_tag: (jsx_opening_element name: (identifier) @_tag)
+   (jsx_expression (template_string (string_fragment) @injection.content)))
+ (#eq? @_tag "script")
+ (#set! injection.language "javascript"))
 "#;
 
 fn language(id: &str, display_name: &str, extensions: &[&str], comments: CommentTokens) -> LanguageContribution {

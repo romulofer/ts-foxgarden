@@ -10,8 +10,8 @@ use std::path::Path;
 use fg_extension::{ModulePathSite, ModulePathTargets};
 use tree_sitter::{Node, Tree};
 
-use crate::{module_aliases, node_builtins, packages};
-use crate::{CSS, JAVASCRIPT, SCSS, TSX, TYPESCRIPT};
+use crate::{config_aliases, module_aliases, node_builtins, packages};
+use crate::{CSS, JAVASCRIPT, LESS, SCSS, TSX, TYPESCRIPT};
 
 /// Script extensions an import leaves out unless the file already spells
 /// them. Longer first, so `types.d.ts` is offered as `types`.
@@ -23,7 +23,7 @@ const SPELLED_OUT: &[&str] = &[".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".m
 
 pub(crate) fn site(language_id: &str, tree: &Tree, source: &str, byte: usize) -> Option<ModulePathSite> {
     let script = [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id);
-    let stylesheet = [CSS, SCSS].contains(&language_id);
+    let stylesheet = [CSS, SCSS, LESS].contains(&language_id);
     if !script && !stylesheet {
         return None;
     }
@@ -64,7 +64,11 @@ pub(crate) fn site(language_id: &str, tree: &Tree, source: &str, byte: usize) ->
     if !in_rule && !in_url {
         return None;
     }
-    let implied: &[&str] = if language_id == SCSS && in_rule { &[".scss"] } else { &[] };
+    let implied: &[&str] = match language_id {
+        SCSS if in_rule => &[".scss"],
+        LESS if in_rule => &[".less"],
+        _ => &[],
+    };
     Some(ModulePathSite {
         content,
         implied_extensions: implied.iter().map(|e| e.to_string()).collect(),
@@ -78,6 +82,7 @@ pub(crate) fn targets(language_id: &str, file: &Path, typed: &str) -> ModulePath
     let mut targets = ModulePathTargets::default();
     if [JAVASCRIPT, TYPESCRIPT, TSX].contains(&language_id) && !typed.starts_with('.') {
         module_aliases::add_targets(file, typed, &mut targets);
+        config_aliases::add_targets(file, typed, &mut targets);
         packages::add_targets(file, typed, &mut targets);
         node_builtins::add_targets(language_id, file, typed, &mut targets);
     }

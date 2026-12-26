@@ -7,9 +7,12 @@
 
 use std::path::{Path, PathBuf};
 
-use fg_extension::{CommandSpec, RunSpec};
+use fg_extension::{
+    CommandSpec, LocalizedText, PROJECT_CONFIG_FILE, PROJECT_SETTINGS_KEY, ProjectSettingContribution, ProjectSettingKind, RunSpec, interpreter_of_file,
+};
 
 use crate::report::{remove_reports, report_path};
+use crate::NODE_TOOL;
 use crate::rerun;
 use crate::scripts;
 use crate::test_entry::SEPARATOR;
@@ -37,6 +40,9 @@ pub(crate) fn command(project_root: &Path, run: &RunSpec) -> CommandSpec {
 pub(crate) fn is_script(project_root: &Path, entry_point: &str) -> bool {
     let file = entry_point.split(SEPARATOR).next().unwrap_or_default();
     let extension = Path::new(file).extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    if extension.is_empty() {
+        return interpreter_of_file(Path::new(file)).is_some_and(|name| name == "node" || name == "nodejs");
+    }
     let is_declaration = [".d.ts", ".d.mts", ".d.cts"].iter().any(|ending| file.ends_with(ending));
     match extension {
         "js" | "mjs" | "cjs" | "ts" | "mts" | "cts" => !is_declaration,
@@ -104,6 +110,34 @@ pub(crate) fn runner(project_root: &Path, package_dir: &Path, file: &Path) -> Ru
     }
 }
 
+/// Playwright's projects, a browser each most often.
+const PLAYWRIGHT_SETTING: &str = "ts.playwright-projects";
+
+pub(crate) fn playwright_setting() -> ProjectSettingContribution {
+    let text = |en: &str, pt: &str| vec![LocalizedText::new("en-US", en), LocalizedText::new("pt-BR", pt)];
+    ProjectSettingContribution {
+        id: PLAYWRIGHT_SETTING.to_string(),
+        build_tool_ids: vec![NODE_TOOL.to_string()],
+        label: text("Playwright projects", "Projetos do Playwright"),
+        hint: text(
+            "The projects of playwright.config that tests run in, separated by commas: chromium, firefox. Empty for all of them.",
+            "Os projetos do playwright.config em que os testes rodam, separados por vírgulas: chromium, firefox. Vazio para todos.",
+        ),
+        kind: ProjectSettingKind::Text,
+    }
+}
+
+/// `--project=<name>` for each one chosen in the project's settings.
+fn playwright_projects(project_root: &Path) -> Vec<String> {
+    let chosen = || {
+        let text = std::fs::read_to_string(project_root.join(PROJECT_CONFIG_FILE)).ok()?;
+        let config: serde_json::Value = serde_json::from_str(&text).ok()?;
+        Some(config[PROJECT_SETTINGS_KEY][PLAYWRIGHT_SETTING].as_str()?.to_string())
+    };
+    let chosen = chosen().unwrap_or_default();
+    chosen.split(',').map(str::trim).filter(|name| !name.is_empty()).map(|name| format!("--project={name}")).collect()
+}
+
 /// The package Playwright's test runner comes in.
 const PLAYWRIGHT: &str = "@playwright/test";
 
@@ -120,6 +154,51 @@ pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
     let runner = runner(project_root, &package, Path::new(file));
     remove_reports(project_root);
     with_report(project_root, &package, filter, runner, &report_path(project_root, runner))
+}
+
+/// `command`, a test run, with `options` for the runtime of the tests: before all
+/// else where it is `node` or `bun` itself, else in `NODE_OPTIONS`, which every
+/// `node` a runner starts takes (Node says which options it refuses there).
+pub(crate) fn with_runtime_options(mut command: CommandSpec, options: &[String]) -> CommandSpec {
+    let program = command.program.file_stem().unwrap_or_default();
+    if program == "node" || program == "bun" {
+        command.args.splice(0..0, options.iter().cloned());
+        return command;
+    }
+    with_node_options(command, options)
+}
+
+/// `command` with `options` for every `node` that it starts, in `NODE_OPTIONS`.
+pub(crate) fn with_node_options(command: CommandSpec, options: &[String]) -> CommandSpec {
+    const VARIABLE: &str = "NODE_OPTIONS";
+    let set = command.env.iter().rev().find(|(name, _)| name == VARIABLE).map(|(_, value)| value.clone());
+    let set = set.or_else(|| std::env::var(VARIABLE).ok()).filter(|set| !set.trim().is_empty());
+    let options = options.iter().map(|option| quoted_option(option));
+    let value: Vec<String> = set.into_iter().chain(options).collect();
+    command.env(VARIABLE, value.join(" "))
+}
+
+/// `option` as `NODE_OPTIONS` takes it: in double quotes where it has a space.
+fn quoted_option(option: &str) -> String {
+    if !option.contains([' ', '"']) {
+        return option.to_string();
+    }
+    format!("\"{}\"", option.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// [`test_command`] for a run that is debugged: a test may take as long as it is
+/// paused.
+pub(crate) fn unhurried_test_command(project_root: &Path, filter: &str) -> CommandSpec {
+    let file = Path::new(rerun::file_of(filter));
+    let limit = match runner(project_root, &package_dir(project_root, file), file) {
+        Runner::Vitest => Some("--testTimeout=0"),
+        // Zero is no time at all to it.
+        Runner::Jest => Some("--testTimeout=2147483647"),
+        Runner::Playwright => Some("--timeout=0"),
+        // `node --test` has no limit of its own.
+        Runner::Node | Runner::Bun => None,
+    };
+    test_command(project_root, filter).args(limit.map(str::to_string))
 }
 
 fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner, report: &Path) -> CommandSpec {
@@ -172,6 +251,7 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
             if let Some(pattern) = pattern {
                 spec = spec.args(["-g".to_string(), pattern]);
             }
+            spec = spec.args(playwright_projects(project_root));
             spec.arg("--reporter=list,junit").env("PLAYWRIGHT_JUNIT_OUTPUT_FILE", report)
         }
         Runner::Node => {

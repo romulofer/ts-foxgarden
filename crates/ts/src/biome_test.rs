@@ -66,7 +66,7 @@ fn a_project_that_is_not_set_up_for_biome_is_left_to_others() {
 fn a_biome_that_is_not_installed_is_told_when_formatting() {
     let project = Project::new(LATEST, &[("biome.json", "{}")]);
     std::fs::remove_file(project.dir.path().join("node_modules/.bin/biome")).unwrap();
-    assert!(project.formatter(CSS, "a.css").unwrap().unwrap_err().contains("not installed"));
+    assert!(project.formatter(CSS, "a.css").unwrap().unwrap_err().contains("neither in its node_modules"));
     assert_eq!(project.linter(CSS, "a.css"), None);
 }
 
@@ -144,7 +144,42 @@ fn fixes_that_are_no_code_are_left_out() {
     assert_eq!(fixes("2.5.0", "a.js"), 2);
     assert_eq!(fixes("2.4.16", "a.js"), 0);
     assert_eq!(fixes("unknown", "a.js"), 0);
-    assert_eq!(fixes(LATEST, "App.svelte"), 0, "placed as if the script were the file");
+    assert_eq!(fixes(LATEST, "App.svelte"), 0, "of a problem outside of any script");
+}
+
+/// What Biome 2.6.12 answered for this text, shortened: the fixes are placed in
+/// the script, by the lines of the file.
+#[test]
+fn a_fix_in_a_script_of_markup_is_found_from_where_the_script_begins() {
+    let source = "<h1>\u{e9} title</h1>\n\n<script>\n  let count = 0;\n  if (count == 1) {\n    debugger;\n  }\n</script>\n\n<p>{count == 2}</p>\n";
+    let range = |from: (u32, u32), to: (u32, u32)| {
+        format!(r#"{{ "start": {{ "line": {}, "column": {} }}, "end": {{ "line": {}, "column": {} }} }}"#, from.0, from.1, to.0, to.1)
+    };
+    let problem = |at: String, fix: String, text: &str| {
+        format!(r#"{{ "code": {{ "value": "lint" }}, "message": "m", "location": {{ "range": {at} }}, "suggestions": [{{ "range": {fix}, "text": "{text}" }}] }}"#)
+    };
+    let problems = [
+        problem(range((4, 3), (4, 6)), range((1, 4), (1, 6)), "const"),
+        problem(range((5, 13), (5, 15)), range((4, 5), (4, 5)), "="),
+        problem(range((6, 5), (6, 14)), range((4, 10), (5, 7)), ""),
+        problem(range((10, 11), (10, 13)), range((1, 8), (1, 8)), "="),
+    ];
+    let report = format!(r#"{{ "diagnostics": [{}] }}"#, problems.join(","));
+    let project = Project::new(LATEST, &[("biome.json", "{}")]);
+    let found = findings(&project.linter("svelte", "A.svelte").unwrap(), source, &report, "").unwrap();
+    let mended = |index: usize| found[index].fixes.first().map(|fix| fg_extension::apply_save_edits(source, &fix.edits).unwrap());
+    assert_eq!(mended(0).unwrap(), source.replace("let", "const"));
+    assert_eq!(mended(1).unwrap(), source.replace("count == 1", "count === 1"));
+    assert_eq!(mended(2).unwrap(), source.replace("\n    debugger;", ""));
+    assert_eq!(mended(3), None, "it is in no script");
+}
+
+#[test]
+fn a_biome_on_the_path_serves_a_project_that_has_none() {
+    let project = Project::new(LATEST, &[("biome.json", "{}")]);
+    std::fs::remove_file(project.dir.path().join("node_modules/.bin/biome")).unwrap();
+    let on_path = write(&project.dir.path().join("bin-with-node/biome"), "");
+    assert_eq!(project.linter(CSS, "a.css").unwrap().command.program, on_path);
 }
 
 #[test]
@@ -187,4 +222,7 @@ fn a_real_biome_formats_and_checks_a_file() {
     let equals = found.iter().find(|finding| finding.rule.as_deref() == Some("lint/suspicious/noDoubleEquals")).unwrap();
     assert_eq!(&source[equals.range.clone()], "==");
     assert_eq!(fg_extension::apply_save_edits(&source, &equals.fixes[0].edits).unwrap(), source.replace("==", "==="));
+
+    let (mended, errors) = run(linter.fix_all.unwrap());
+    assert_eq!(mended, source.replace("let", "const"), "{errors}");
 }
