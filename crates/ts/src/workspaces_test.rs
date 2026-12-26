@@ -7,7 +7,7 @@ fn write(root: &Path, file: &str, text: &str) {
 }
 
 fn names(root: &Path) -> Vec<String> {
-    members(root).iter().map(|dir| dir.strip_prefix(root).unwrap().display().to_string()).collect()
+    members(root).iter().map(|dir| relative(root, dir)).collect()
 }
 
 fn workspace(package_json: &str, packages: &[&str]) -> tempfile::TempDir {

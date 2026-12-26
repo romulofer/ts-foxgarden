@@ -156,6 +156,58 @@ pub(crate) fn test_command(project_root: &Path, filter: &str) -> CommandSpec {
     with_report(project_root, &package, filter, runner, &report_path(project_root, runner))
 }
 
+/// The process that runs all of the project's tests, and the runner if it is
+/// known: the one the `test` script calls, with the script's own arguments, or
+/// the one the project declares where it has no such script. That one also writes
+/// the run's report. A script that does anything else is run as it is, by the
+/// package manager, and tells no results.
+pub(crate) fn all_tests_command(project_root: &Path) -> (CommandSpec, Option<Runner>) {
+    remove_reports(project_root);
+    let (runner, arguments) = match scripts::test_script(project_root) {
+        None => (declared_runner(project_root), Vec::new()),
+        Some(script) => match runner_of_script(&script) {
+            Some(known) => known,
+            None => return (scripts::command(project_root, &["run".to_string(), "test".to_string()]), None),
+        },
+    };
+    let report = report_path(project_root, runner);
+    (reporting(project_root, project_root, runner, arguments, None, &report.display().to_string()), Some(runner))
+}
+
+/// What runs all the tests of a project without a `test` script.
+fn declared_runner(project_root: &Path) -> Runner {
+    match runner(project_root, project_root, Path::new("")) {
+        Runner::Node | Runner::Bun if scripts::declares(project_root, PLAYWRIGHT) => Runner::Playwright,
+        runner => runner,
+    }
+}
+
+/// The runner `script` calls and what it is given, unless a shell is needed to
+/// read the script.
+fn runner_of_script(script: &str) -> Option<(Runner, Vec<String>)> {
+    if script.contains(['&', '|', ';', '<', '>', '$', '`', '(', ')', '\n']) {
+        return None;
+    }
+    let mut words = fg_extension::split_arguments(script);
+    let first = |words: &[String], at: usize| words.get(at).cloned().unwrap_or_default();
+    let (runner, taken) = match first(&words, 0).as_str() {
+        "vitest" => (Runner::Vitest, if ["run", "watch", "dev"].contains(&first(&words, 1).as_str()) { 2 } else { 1 }),
+        "jest" => (Runner::Jest, 1),
+        "bun" if first(&words, 1) == "test" => (Runner::Bun, 2),
+        "playwright" if first(&words, 1) == "test" => (Runner::Playwright, 2),
+        "node" if words.iter().any(|word| word == "--test") => (Runner::Node, 1),
+        _ => return None,
+    };
+    // Node reads such a name itself; for the others the shell does.
+    if runner != Runner::Node && script.contains(['*', '?', '[', '~']) {
+        return None;
+    }
+    words.drain(..taken);
+    // A run ends.
+    words.retain(|word| !matches!(word.as_str(), "--watch" | "-w" | "--watchAll"));
+    Some((runner, words))
+}
+
 /// `command`, a test run, with `options` for the runtime of the tests: before all
 /// else where it is `node` or `bun` itself, else in `NODE_OPTIONS`, which every
 /// `node` a runner starts takes (Node says which options it refuses there).
@@ -190,7 +242,19 @@ fn quoted_option(option: &str) -> String {
 /// paused.
 pub(crate) fn unhurried_test_command(project_root: &Path, filter: &str) -> CommandSpec {
     let file = Path::new(rerun::file_of(filter));
-    let limit = match runner(project_root, &package_dir(project_root, file), file) {
+    let runner = runner(project_root, &package_dir(project_root, file), file);
+    test_command(project_root, filter).args(no_time_limit(runner))
+}
+
+/// [`all_tests_command`] for a run that is debugged.
+pub(crate) fn unhurried_all_tests_command(project_root: &Path) -> CommandSpec {
+    let (command, runner) = all_tests_command(project_root);
+    command.args(runner.and_then(no_time_limit))
+}
+
+/// The argument that lets a test of `runner` take as long as it needs.
+fn no_time_limit(runner: Runner) -> Option<String> {
+    let limit = match runner {
         Runner::Vitest => Some("--testTimeout=0"),
         // Zero is no time at all to it.
         Runner::Jest => Some("--testTimeout=2147483647"),
@@ -198,7 +262,7 @@ pub(crate) fn unhurried_test_command(project_root: &Path, filter: &str) -> Comma
         // `node --test` has no limit of its own.
         Runner::Node | Runner::Bun => None,
     };
-    test_command(project_root, filter).args(limit.map(str::to_string))
+    limit.map(str::to_string)
 }
 
 fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner, report: &Path) -> CommandSpec {
@@ -218,6 +282,17 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
             Runner::Node => escape_regex(name),
         }),
     };
+    let what = match runner {
+        // A file argument is a regular expression over the test files' paths.
+        Runner::Playwright => escape_regex(&Path::new(&file).strip_prefix(package).map(|path| path.display().to_string()).unwrap_or(file)),
+        _ => file,
+    };
+    reporting(project_root, package, runner, vec![what], pattern, &report)
+}
+
+/// `runner` started in `package` with `arguments`, for the tests whose names match
+/// `pattern`, writing its report to `report`.
+fn reporting(project_root: &Path, package: &Path, runner: Runner, arguments: Vec<String>, pattern: Option<String>, report: &str) -> CommandSpec {
     let cwd = package.to_path_buf();
     match runner {
         Runner::Vitest | Runner::Jest => {
@@ -226,7 +301,7 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
             if runner == Runner::Vitest {
                 spec = spec.arg("run");
             }
-            spec = spec.arg(file);
+            spec = spec.args(arguments);
             if let Some(pattern) = pattern {
                 spec = spec.args(["-t".to_string(), pattern]);
             }
@@ -238,16 +313,14 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
             }
         }
         Runner::Bun => {
-            let mut spec = CommandSpec::new(scripts::program("bun"), cwd).args(["test"]).arg(file);
+            let mut spec = CommandSpec::new(scripts::program("bun"), cwd).args(["test"]).args(arguments);
             if let Some(pattern) = pattern {
                 spec = spec.args(["-t".to_string(), pattern]);
             }
             spec.args(["--reporter=junit".to_string(), format!("--reporter-outfile={report}")])
         }
         Runner::Playwright => {
-            // A file argument is a regular expression over the test files' paths.
-            let relative = Path::new(&file).strip_prefix(package).map(|path| path.display().to_string()).unwrap_or(file);
-            let mut spec = local_binary(project_root, package, "playwright").arg("test").arg(escape_regex(&relative));
+            let mut spec = local_binary(project_root, package, "playwright").arg("test").args(arguments);
             if let Some(pattern) = pattern {
                 spec = spec.args(["-g".to_string(), pattern]);
             }
@@ -265,7 +338,7 @@ fn with_report(project_root: &Path, package: &Path, filter: &str, runner: Runner
                 "--test-reporter=junit".to_string(),
                 format!("--test-reporter-destination={report}"),
             ])
-            .arg(file)
+            .args(arguments)
         }
     }
 }

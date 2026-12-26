@@ -25,6 +25,14 @@ pub(crate) fn members(project_root: &Path) -> Vec<PathBuf> {
     members
 }
 
+/// `member` below `project_root` with `/` on every system, as `package.json`
+/// names it and the project's shared run configurations keep it.
+pub(crate) fn relative(project_root: &Path, member: &Path) -> String {
+    let below = member.strip_prefix(project_root).unwrap_or(member);
+    let names: Vec<_> = below.components().map(|name| name.as_os_str().to_string_lossy()).collect();
+    names.join("/")
+}
+
 /// The patterns `package.json` (an array, or Yarn's `{"packages": [...]}`) and
 /// `pnpm-workspace.yaml` declare.
 fn patterns(project_root: &Path) -> Vec<String> {

@@ -27,7 +27,7 @@ fn every_package_is_pinned_by_its_hash() {
 #[test]
 fn npm_installs_what_the_lock_file_says_and_runs_no_script_of_the_packages() {
     let home = tempfile::tempdir().unwrap();
-    let bin = home.path().join(".nvm/versions/node/v22.14.0/bin");
+    let bin: PathBuf = home.path().join(".nvm/versions/node/v22.14.0/bin").components().collect();
     std::fs::create_dir_all(&bin).unwrap();
     for program in ["node", "npm"] {
         std::fs::write(bin.join(program), "").unwrap();

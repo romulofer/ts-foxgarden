@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use fg_extension::emmet::Abbreviation;
 use fg_extension::{
     AnalyzerFinding, AnalyzerRun, ScaffoldSpec, AttributeQuotes, MarkupNames,
-    BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, RunTask, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
+    BuildTask, BuildToolContribution, CommandSpec, ProjectTask, RunKind, RunSpec, RunTarget, RunTask, TestCase, TestFailureLocation, CURRENT_SCHEMA_VERSION, Capability, Contributions, Extension, ExtensionManifest, FileIcon, GrammarContribution, GrammarSource,
     CommentTokens, CompletionSite, DebugAdapterAddress, DebugAttach, DebugTarget, DebugVariablePath, FetchText, InjectionContribution, LanguageContribution, LanguageId, LibrarySearch, LintFinding, Linter, ModulePathSite, ModulePathTargets, NodeKinds, ProjectFix, ResolvedServerStart, SaveEdit, ScriptInterpreters, ServerStartContext, TagClose,
 };
 
@@ -115,6 +115,11 @@ impl Extension for TsExtension {
     /// A test run of the file alone runs all of its tests (`run::test_command`).
     fn file_test_filter(&self, file: &Path, targets: &[RunTarget]) -> Option<String> {
         targets.iter().any(|target| target.kind != RunKind::Main).then(|| file.display().to_string())
+    }
+
+    /// There is nothing to compile.
+    fn build_command(&self, tool_id: &str, project_root: &Path, task: BuildTask) -> Option<CommandSpec> {
+        (tool_id == NODE_TOOL && task == BuildTask::Test).then(|| run::all_tests_command(project_root).0)
     }
 
     fn test_command(&self, tool_id: &str, project_root: &Path, filter: &str) -> Option<CommandSpec> {
@@ -303,6 +308,7 @@ impl Extension for TsExtension {
                     source: GrammarSource::Builtin(tree_sitter_javascript::LANGUAGE),
                     highlight_query: Some(joined(&[
                         tree_sitter_javascript::HIGHLIGHT_QUERY,
+                        REGEX_HIGHLIGHTS,
                         tree_sitter_javascript::JSX_HIGHLIGHT_QUERY,
                     ])),
                     node_kinds: script_node_kinds(),
@@ -315,6 +321,7 @@ impl Extension for TsExtension {
                     source: GrammarSource::Builtin(tree_sitter_typescript::LANGUAGE_TYPESCRIPT),
                     highlight_query: Some(joined(&[
                         tree_sitter_javascript::HIGHLIGHT_QUERY,
+                        REGEX_HIGHLIGHTS,
                         tree_sitter_typescript::HIGHLIGHTS_QUERY,
                     ])),
                     node_kinds: script_node_kinds(),
@@ -324,6 +331,7 @@ impl Extension for TsExtension {
                     source: GrammarSource::Builtin(tree_sitter_typescript::LANGUAGE_TSX),
                     highlight_query: Some(joined(&[
                         tree_sitter_javascript::HIGHLIGHT_QUERY,
+                        REGEX_HIGHLIGHTS,
                         tree_sitter_javascript::JSX_HIGHLIGHT_QUERY,
                         tree_sitter_typescript::HIGHLIGHTS_QUERY,
                     ])),
@@ -390,6 +398,9 @@ unsafe extern "C" {
 /// The SCSS grammar, as the other grammars' `LANGUAGE` constants give theirs.
 const SCSS_LANGUAGE: tree_sitter_language::LanguageFn = unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_scss) };
 const LESS_LANGUAGE: tree_sitter_language::LanguageFn = unsafe { tree_sitter_language::LanguageFn::from_raw(tree_sitter_less) };
+
+/// The slashes of a regular expression are part of it, no division.
+const REGEX_HIGHLIGHTS: &str = r#"(regex "/" @string.special)"#;
 
 /// What Less adds to CSS.
 const LESS_HIGHLIGHTS: &str = r#"

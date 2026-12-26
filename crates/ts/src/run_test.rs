@@ -138,7 +138,7 @@ fn playwright_project(spec: &str) -> tempfile::TempDir {
 #[test]
 fn a_file_that_imports_playwright_runs_with_playwright_and_its_junit_report() {
     let dir = playwright_project("import { test, expect } from '@playwright/test';\n");
-    let file = dir.path().join("e2e/login.spec.ts");
+    let file = dir.path().join("e2e").join("login.spec.ts");
     let spec = test_command(dir.path(), &format!("{}::login::works", file.display()));
     let line = line(&spec);
     let relative = if cfg!(windows) { "e2e\\\\login\\.spec\\.ts" } else { "e2e\\/login\\.spec\\.ts" };
@@ -277,10 +277,10 @@ fn a_file_outside_any_package_runs_from_the_root() {
 #[test]
 fn a_members_playwright_file_is_named_relative_to_the_member() {
     let dir = workspace();
-    let root = dir.path().join("packages/web");
+    let root: PathBuf = dir.path().join("packages/web").components().collect();
     std::fs::write(root.join("package.json"), r#"{"devDependencies":{"@playwright/test":"^1"}}"#).unwrap();
     std::fs::write(root.join("src/login.spec.ts"), "import { test } from '@playwright/test';\n").unwrap();
-    let spec = test_command(dir.path(), &root.join("src/login.spec.ts").display().to_string());
+    let spec = test_command(dir.path(), &root.join("src").join("login.spec.ts").display().to_string());
     let relative = if cfg!(windows) { "src\\\\login\\.spec\\.ts" } else { "src\\/login\\.spec\\.ts" };
     assert_eq!(line(&spec)[1..5], ["--no-install", "playwright", "test", relative]);
     assert_eq!(spec.cwd, root);
@@ -332,4 +332,50 @@ fn a_real_node_reads_the_options_it_is_given() {
     let shell = CommandSpec::new("sh", dir.path()).args(["-c", "node -p globalThis.ready"]);
     let output = with_runtime_options(shell, &options).to_command().output().unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "yes", "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+/// The program's name and what it is given, without the arguments of the report.
+fn all_tests(package_json: &str, files: &[&str]) -> (String, Vec<String>) {
+    let dir = project_with(package_json, files);
+    let (spec, _) = all_tests_command(dir.path());
+    let program = spec.program.file_stem().unwrap().to_string_lossy().into_owned();
+    let is_reports = |arg: &String| ["--reporter", "--outputFile", "--test-reporter", "--json"].iter().any(|flag| arg.starts_with(flag));
+    (program, spec.args.into_iter().filter(|arg| !is_reports(arg)).collect())
+}
+
+fn words(line: &str) -> Vec<String> {
+    line.split_whitespace().map(str::to_string).collect()
+}
+
+#[test]
+fn all_tests_run_with_the_runner_the_test_script_calls_and_its_arguments() {
+    let script = |script: &str| all_tests(&format!(r#"{{ "scripts": {{ "test": "{script}" }} }}"#), &[]);
+    assert_eq!(script("vitest --config unit.ts"), ("npx".to_string(), words("--no-install vitest run --config unit.ts")));
+    assert_eq!(script("vitest watch"), ("npx".to_string(), words("--no-install vitest run")));
+    assert_eq!(script("jest --watch -i"), ("npx".to_string(), words("--no-install jest -i")));
+    assert_eq!(script("node --import tsx --test 'test/*.ts'"), ("node".to_string(), words("--test --import tsx --test test/*.ts")));
+    assert_eq!(script("bun test src"), ("bun".to_string(), words("test src")));
+}
+
+#[test]
+fn a_test_script_that_does_more_is_run_as_it_is() {
+    for script in ["tsc && vitest", "NODE_ENV=test jest", "mocha", "jest src/*.js"] {
+        let package = format!(r#"{{ "scripts": {{ "test": "{script}" }}, "devDependencies": {{ "vitest": "1" }} }}"#);
+        assert_eq!(all_tests(&package, &["pnpm-lock.yaml"]), ("pnpm".to_string(), words("run test")), "{script}");
+    }
+}
+
+#[test]
+fn without_a_test_script_all_tests_run_with_the_runner_the_project_declares() {
+    let npm_inits = r#"{ "scripts": { "test": "echo \"Error: no test specified\" && exit 1" } }"#;
+    assert_eq!(all_tests(npm_inits, &[]), ("node".to_string(), words("--test")));
+    assert_eq!(all_tests("{}", &["bun.lock"]), ("bun".to_string(), words("test")));
+    assert_eq!(all_tests(r#"{ "devDependencies": { "jest": "1" } }"#, &[]).1, words("--no-install jest"));
+    assert_eq!(all_tests(r#"{ "devDependencies": { "@playwright/test": "1" } }"#, &[]).1, words("--no-install playwright test"));
+}
+
+#[test]
+fn all_tests_being_debugged_have_no_time_limit() {
+    let dir = project_with(r#"{ "scripts": { "test": "vitest" } }"#, &[]);
+    assert!(unhurried_all_tests_command(dir.path()).args.iter().any(|arg| arg == "--testTimeout=0"));
 }

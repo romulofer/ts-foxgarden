@@ -98,8 +98,7 @@ pub(crate) fn command(project_root: &Path, target: DebugTarget<'_>, port: u16) -
         DebugTarget::Program(run) => run::command(project_root, run),
         DebugTarget::Tests(filter) => run::unhurried_test_command(project_root, filter),
         DebugTarget::Task(arguments) => scripts::command(project_root, arguments),
-        // Nor are they run: `npm test` is a task.
-        DebugTarget::AllTests => return None,
+        DebugTarget::AllTests => run::unhurried_all_tests_command(project_root),
     };
     if spec.program.file_stem().is_some_and(|program| program == "bun") {
         return Some(Err("Bun has a debugger of its own, which FoxGarden does not speak to".to_string()));

@@ -42,7 +42,7 @@ pub(crate) fn tasks(project_root: &Path) -> Vec<ProjectTask> {
     let manager = package_manager(project_root);
     let mut tasks = package_tasks(project_root, manager, None);
     for member in workspaces::members(project_root) {
-        let name = package_name(&member).unwrap_or_else(|| member.strip_prefix(project_root).unwrap_or(&member).display().to_string());
+        let name = package_name(&member).unwrap_or_else(|| workspaces::relative(project_root, &member));
         tasks.extend(package_tasks(&member, manager, Some(&name)));
     }
     tasks
@@ -83,9 +83,9 @@ pub(crate) fn run_tasks(project_root: &Path) -> Vec<RunTask> {
         .into_iter()
         .filter_map(|member| {
             let script = run_script(&member)?;
-            let dir = member.strip_prefix(project_root).unwrap_or(&member).to_path_buf();
-            let name = package_name(&member).unwrap_or_else(|| dir.display().to_string());
-            Some(RunTask { label: format!("{name} \u{203a} {script}"), task: format!("run {script}"), dir: Some(dir) })
+            let dir = workspaces::relative(project_root, &member);
+            let name = package_name(&member).unwrap_or_else(|| dir.clone());
+            Some(RunTask { label: format!("{name} \u{203a} {script}"), task: format!("run {script}"), dir: Some(dir.into()) })
         })
         .collect()
 }
@@ -100,6 +100,19 @@ fn run_script(dir: &Path) -> Option<&'static str> {
 /// `run build`, `install`.
 pub(crate) fn command(project_root: &Path, arguments: &[String]) -> CommandSpec {
     CommandSpec::new(program(package_manager(project_root)), project_root).args(arguments)
+}
+
+/// The project's `test` script, unless it is the one `npm init` writes, which
+/// only fails.
+pub(crate) fn test_script(project_root: &Path) -> Option<String> {
+    let script = package_json(project_root)?.get("scripts")?.get("test")?.as_str()?.trim().to_string();
+    (!script.is_empty() && !script.contains("no test specified")).then_some(script)
+}
+
+/// Whether the project's own `package.json` declares a dependency on `package`.
+pub(crate) fn declares(project_root: &Path, package: &str) -> bool {
+    let json = package_json(project_root).unwrap_or_default();
+    ["dependencies", "devDependencies"].iter().any(|section| json[section].get(package).is_some())
 }
 
 fn package_json(dir: &Path) -> Option<serde_json::Value> {

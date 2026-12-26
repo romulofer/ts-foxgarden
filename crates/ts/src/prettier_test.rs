@@ -11,7 +11,7 @@ fn with_node_on_path(dir: &Path) -> NodeEnv {
 fn write(file: &Path, text: &str) -> PathBuf {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(file, text).unwrap();
-    file.to_path_buf()
+    file.components().collect()
 }
 
 fn command(language_id: &str, root: &Path, file: &Path) -> Option<Result<CommandSpec, String>> {

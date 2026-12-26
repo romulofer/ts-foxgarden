@@ -11,14 +11,13 @@ fn each_node_a_run_starts_is_told_to_wait_for_the_debugger() {
     std::fs::write(dir.path().join("package.json"), r#"{ "scripts": { "dev": "node a.js" } }"#).unwrap();
     let run = RunSpec { entry_point: "a.js".to_string(), ..Default::default() };
     let arguments = ["run".to_string(), "dev".to_string()];
-    for (target, program) in [(DebugTarget::Program(&run), "node"), (DebugTarget::Task(&arguments), "npm"), (DebugTarget::Tests("a.test.js"), "node")] {
+    for (target, program) in [(DebugTarget::Program(&run), "node"), (DebugTarget::AllTests, "node"), (DebugTarget::Task(&arguments), "npm"), (DebugTarget::Tests("a.test.js"), "node")] {
         let spec = command(dir.path(), target, 4711).unwrap().unwrap();
         assert_eq!(spec.program.file_stem().unwrap(), program);
         assert_eq!(variable(&spec, PORT_VARIABLE), "4711");
         let options = variable(&spec, "NODE_OPTIONS");
         assert!(options.contains("--require ") && options.contains("--inspect-publish-uid=http"), "{options}");
     }
-    assert_eq!(command(dir.path(), DebugTarget::AllTests, 4711), None);
 }
 
 #[test]

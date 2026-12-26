@@ -178,7 +178,7 @@ fn a_fix_in_a_script_of_markup_is_found_from_where_the_script_begins() {
 fn a_biome_on_the_path_serves_a_project_that_has_none() {
     let project = Project::new(LATEST, &[("biome.json", "{}")]);
     std::fs::remove_file(project.dir.path().join("node_modules/.bin/biome")).unwrap();
-    let on_path = write(&project.dir.path().join("bin-with-node/biome"), "");
+    let on_path = write(&project.dir.path().join("bin-with-node").join(format!("biome{}", std::env::consts::EXE_SUFFIX)), "");
     assert_eq!(project.linter(CSS, "a.css").unwrap().command.program, on_path);
 }
 

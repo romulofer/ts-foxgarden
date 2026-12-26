@@ -3,7 +3,8 @@ use super::*;
 fn touch(path: &Path) -> PathBuf {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, "").unwrap();
-    path.to_path_buf()
+    // With one separator throughout, as the paths looked up have.
+    path.components().collect()
 }
 
 fn env_with_home(home: &Path) -> NodeEnv {

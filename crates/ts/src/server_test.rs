@@ -18,7 +18,8 @@ fn install(root: &Path, relative: &str) -> PathBuf {
     let file = root.join(relative);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "").unwrap();
-    file
+    // With one separator throughout, as the paths looked up have.
+    file.components().collect()
 }
 
 #[test]
